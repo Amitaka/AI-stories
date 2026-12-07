@@ -140,7 +140,7 @@ class RoomStatsTests(unittest.TestCase):
         self.assertEqual(self.client.post(f'{base}/stats/heard', json={'story_id': 'example', 'index': 0}).json(),
                          {'counted': False})
 
-    def test_clearing_starts_from_zero_without_seeding_again(self):
+    def test_clearing_empties_the_numbers_and_the_place_in_each_book(self):
         base = self.base()
         self.record()
         self.client.post(f'{base}/stories/example/progress', json={'index': 0, 'total': 1, 'finished': False, 'seq': 1})
@@ -148,10 +148,12 @@ class RoomStatsTests(unittest.TestCase):
         path = self.root / 'characters/claude/stories/_talk/listening.json'
         self.assertTrue(json.loads(path.read_text(encoding='utf-8'))['books'])
         self.assertEqual(self.client.delete(f'{base}/stats').json(), {'ok': True})
-        # The reading log still says line 0 was reached; it is not counted back in.
+        # Where he stood with the book goes too, and nothing is counted back in from it.
         data = self.client.get(f'{base}/stats').json()
         self.assertEqual(data['time']['total'], 0)
-        self.assertEqual(data['books']['listening'], 1)
+        self.assertEqual((data['books']['heard'], data['books']['listening'], data['categories']), (0, 0, []))
+        self.assertFalse((self.root / 'characters/claude/stories/example/progress.json').exists())
+        self.assertEqual(self.client.get(f'{base}/reading').json()['told'], [])
         log = json.loads(path.read_text(encoding='utf-8'))
         self.assertEqual((log['books'], log['days'], log['topics'], log['seeded']), ({}, {}, {}, True))
         # A line heard after that counts again.

@@ -1106,7 +1106,7 @@ clearStats.onclick = async () => {
   const names = characters.map(c => c.name).join('、')
   const status = $('#clear-stats-status')
   const warnings = [
-    `確定要清除所有人物的統計嗎？\n\n${names}房間裡累計的聆聽時間、每天的紀錄和閒聊話題都會歸零。`,
+    `確定要清除所有人物的統計嗎？\n\n${names}房間裡累計的聆聽時間、每天的紀錄和閒聊話題都會歸零，每本書聽到哪裡、聽過幾次與讀書紀錄也會清掉，書架上的書都回到沒聽過。`,
     '再確認一次：清除後無法復原，沒有備份。之後聽的會從零開始算。',
   ]
   if (!warnings.every(text => confirm(text)))
@@ -1126,6 +1126,9 @@ clearStats.onclick = async () => {
     ? `${failed.join('、')}的統計沒有清掉，其他人物已清除。請再按一次。`
     : '所有人物的統計都清除了。'
   clearStats.disabled = false
+  // The shelf and the room still show the old places in each book.
+  if (!failed.length)
+    setTimeout(() => location.reload(), 1200)
 }
 
 // ---- ui scale -----------------------------------------------------------------------------

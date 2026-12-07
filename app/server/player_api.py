@@ -861,8 +861,13 @@ def create_player(cfg: dict, broker, character_lookup=None, character_ids=None):
 
     @ctx.app.delete('/api/stats')
     def clear_stats():
-        """Forget the listening time, the days and the chat topics of this room. Where he stands
-        with each book is read from the shelf and the reading log, and stays."""
+        """Empty this room's numbers: the listening time, the days and the chat topics, and where
+        he stands with each book (its place on the shelf and the reading log), which the rest of
+        the window is worked out from. Stars and what was said about a book stay."""
+        with ctx._progress_lock:
+            for path in ctx.library.root.glob('*/progress.json'):
+                path.unlink(missing_ok=True)
+            ctx.reading.clear()
         ctx.listening.clear()
         return {'ok': True}
 
