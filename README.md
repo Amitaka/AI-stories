@@ -30,3 +30,12 @@
 | [開發環境的坑](docs/dev-environment.md) | 這台機器上跑 Python、腳本與測試時會踩到的問題與做法 |
 
 人物說話的格式規則在 `.claude/skills/ai-story/`，各人物的個性在 `characters/<人物>/persona.md`。
+
+## 授權
+
+- **程式與文件**：MIT，見 [LICENSE](LICENSE)。角色書、台詞與附的範例書也在這個範圍內。
+- **美術素材**：保留所有權利，不適用 MIT，範圍與可以做的事見 [ART-LICENSE.md](ART-LICENSE.md)。
+- **第三方素材**：環境音取自 [Moodist](https://github.com/remvze/moodist)（MIT；各音檔為 Pixabay Content License 或 CC0）；骰子音效是 Kenney「Casino Audio」（CC0，授權檔在 `app/web/public/sfx/License.txt`）；簡繁對照表 `app/server/hant.txt` 取自 [OpenCC](https://github.com/BYVoid/OpenCC) 的字典（Apache-2.0）。
+- **語音與模型**：不隨專案提供。Irodori-TTS 與它的模型依各自的授權；參考音訊請只用自己有權使用的聲音。
+
+人物名稱 Claude、DeepSeek、Gemini、GPT、Grok 只代表這個播放器裡的角色形象。本專案是非官方的個人作品，與 Anthropic、DeepSeek、Google、OpenAI、xAI 沒有關聯，也未獲這些公司認可；各名稱是其所有者的商標。
