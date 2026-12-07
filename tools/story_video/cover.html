@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@600;900&family=Noto+Serif+SC:wght@900&family=Noto+Serif+JP:wght@500&display=block" rel="stylesheet">
+<style>
+  /* 1920x1080 video cover. make.mjs calls render(data) and screenshots the page.
+     Sites that also show a 4:3 cover cut it from the middle of this one (x 240 to 1680), so the
+     text and the faces stay inside that; only room, hair and sleeves reach the outer sixths. */
+  :root { --accent: #d99058; --serif: "Noto Serif TC", "Microsoft JhengHei", serif; --sans: "Microsoft JhengHei", sans-serif; }
+  :root:lang(zh-Hans) { --serif: "Noto Serif SC", "Microsoft YaHei", serif; --sans: "Microsoft YaHei", sans-serif; }
+  :root {
+    --hi: color-mix(in srgb, var(--accent) 70%, #ffd9a8);
+    --lamp: color-mix(in srgb, var(--accent) 45%, #fff1dc);
+    --cream: #fff5e8;
+    --dark: color-mix(in srgb, var(--accent) 14%, #0d0704);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1920px; height: 1080px; overflow: hidden; background: var(--dark); }
+  .bg { position: absolute; inset: -30px; background: center / cover no-repeat; filter: blur(5px) saturate(1.05) brightness(0.8); }
+  .shade { position: absolute; inset: 0; background:
+      linear-gradient(90deg, color-mix(in srgb, var(--dark) 94%, transparent) 0%, color-mix(in srgb, var(--dark) 86%, transparent) 34%,
+        color-mix(in srgb, var(--dark) 45%, transparent) 56%, transparent 74%),
+      linear-gradient(0deg, color-mix(in srgb, var(--dark) 55%, transparent) 0%, transparent 30%); }
+  .glow { position: absolute; left: 1080px; top: 80px; width: 900px; height: 900px; border-radius: 50%;
+      background: radial-gradient(circle, color-mix(in srgb, var(--hi) 35%, transparent), transparent 65%); }
+  /* The shadow sits on a wrapper, so it follows the figure after a pet is cut out of it. */
+  .fig { position: absolute; inset: 0; filter: drop-shadow(0 0 40px rgba(10,5,2,0.55)); }
+  .her { position: absolute; top: -40px; height: 1560px; }
+
+  .text { position: absolute; left: 284px; top: 96px; width: 720px; }
+  .two .text { width: 610px; }
+  .two .foot { width: 560px; }
+  /* An AI 三人跑團: the keeper stands on the left, the two investigators on the right, and the text
+     sits between them, centred, on a shade darkest down the middle. */
+  .three .her.host { top: 150px; height: 1200px; }
+  .three .text, .three .foot { left: 580px; width: 480px; text-align: center; }
+  .three .foot { left: 610px; width: 420px; }
+  .three .ja { letter-spacing: 0.1em; }
+  .three .rule { margin-left: auto; margin-right: auto; background: linear-gradient(90deg, transparent, var(--hi), transparent); }
+  .three .shade { background:
+      linear-gradient(90deg, transparent 10%, color-mix(in srgb, var(--dark) 70%, transparent) 30%,
+        color-mix(in srgb, var(--dark) 88%, transparent) 40%, color-mix(in srgb, var(--dark) 88%, transparent) 60%,
+        color-mix(in srgb, var(--dark) 70%, transparent) 70%, transparent 88%),
+      linear-gradient(0deg, color-mix(in srgb, var(--dark) 55%, transparent) 0%, transparent 30%); }
+  .three .glow { display: none; }
+  .label { display: inline-flex; align-items: center; gap: 14px; padding: 10px 24px 10px 18px; border-radius: 999px;
+      background: color-mix(in srgb, var(--hi) 14%, transparent); border: 1.5px solid color-mix(in srgb, var(--hi) 55%, transparent);
+      font: 600 30px var(--sans); letter-spacing: 0.12em; color: var(--lamp); white-space: nowrap; }
+  .label i { width: 14px; height: 14px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 25%, transparent); }
+  h1 { margin-top: 36px; font: 900 150px/1.08 var(--serif); color: var(--cream);
+      letter-spacing: 0.02em; text-wrap: balance; word-break: normal;
+      text-shadow: 0 6px 0 color-mix(in srgb, var(--accent) 45%, #3a1a06), 0 0 60px color-mix(in srgb, var(--hi) 35%, transparent); }
+  h1 em { font-style: normal; color: var(--hi); }
+  .ja { margin-top: 20px; font: 500 42px "Noto Serif JP", "Yu Mincho", serif; letter-spacing: 0.28em; color: var(--lamp); opacity: 0.92; }
+  .ja:empty { display: none; }
+  /* Nothing under the title: the rule closes the block instead of leading into a list. */
+  .text.bare .ja { margin-top: 30px; font-size: 46px; }
+  .text.bare .rule { margin: 44px 0 0; }
+  .rule { margin: 30px 0 28px; width: 480px; height: 3px; background: linear-gradient(90deg, var(--hi), transparent); }
+  .hooks { display: flex; flex-direction: column; gap: 14px; }
+  .hooks div { font: 600 38px var(--sans); color: #f6e8d6; letter-spacing: 0.05em; }
+  .hooks div::before { content: "✦"; color: var(--hi); margin-right: 18px; font-size: 30px; vertical-align: 4px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 14px; }
+  .chips span { padding: 8px 22px; border-radius: 999px; border: 1.5px solid color-mix(in srgb, var(--hi) 50%, transparent);
+      font: 600 30px var(--sans); color: #f6e8d6; letter-spacing: 0.08em; }
+  .foot { position: absolute; left: 284px; bottom: 56px; width: 720px; font: 26px var(--sans);
+      color: rgba(255,240,222,0.78); letter-spacing: 0.06em; line-height: 1.7; }
+  .foot b { color: var(--lamp); font-weight: 600; }
+</style>
+</head>
+<body>
+  <div class="bg"></div>
+  <div class="shade"></div>
+  <div class="glow"></div>
+  <div class="fig"><img class="her second" alt="" hidden></div>
+  <div class="fig"><img class="her guest" alt="" hidden></div>
+  <div class="fig"><img class="her host" alt=""></div>
+  <div class="text">
+    <div class="label"><i></i><span class="who"></span></div>
+    <h1></h1>
+    <div class="ja"></div>
+    <div class="rule"></div>
+    <div class="hooks"></div>
+  </div>
+  <div class="foot"></div>
+<script>
+const $ = s => document.querySelector(s)
+const loaded = img => img.complete && img.naturalWidth ? Promise.resolve() : new Promise((res, rej) => { img.onload = res; img.onerror = () => rej(new Error('讀不到圖片 ' + img.src)) })
+
+/** data: { script, accent, label, background, art, art2, title, titleJa, hooks[], chips[], lines[] }
+ *  hooks and chips are optional lines under the title. Without either the title is set larger and
+ *  the block sits in the middle of the space above the footer.
+ *  art2: a second figure (the guest at a 跑團), placed as in the player: the host on the left, the guest on the
+ *  right, art2Scale times as tall (their character.json heights) with their feet level.
+ *  art3 / art3Scale / petBox3: the second player of an AI 三人跑團, furthest right and furthest back.
+ *  title: "{AI} 小說的辨別方法" — text in braces is highlighted. lines: footer lines, "*x*" is bold. */
+async function render(data) {
+  if (data.script === 'hans') document.documentElement.lang = 'zh-Hans'
+  document.documentElement.style.setProperty('--accent', data.accent)
+  $('.bg').style.backgroundImage = `url("${data.background}")`
+  $('.who').textContent = data.label
+  const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
+  $('h1').innerHTML = esc(data.title).replace(/\{([^}]*)\}/g, '<em>$1</em>')
+  $('.ja').textContent = data.titleJa || ''
+  const hooks = $('.hooks')
+  if (data.hooks?.length) {
+    for (const h of data.hooks) hooks.append(Object.assign(document.createElement('div'), { textContent: h }))
+  } else if (data.chips?.length) {
+    hooks.className = 'chips'
+    for (const c of data.chips) hooks.append(Object.assign(document.createElement('span'), { textContent: c }))
+  }
+  $('.foot').innerHTML = data.lines.map(l => esc(l).replace(/\*([^*]+)\*/g, '<b>$1</b>')).join('<br>')
+
+  const text0 = $('.text')
+  const her = $('.her.host'), guest = $('.her.guest'), second = $('.her.second')
+  her.src = data.art
+  if (data.art2) { guest.src = data.art2; guest.hidden = false; document.body.classList.add('two') }
+  if (data.art3) { second.src = data.art3; second.hidden = false; document.body.classList.add('three') }
+  const bg = new Image(); bg.src = data.background
+  await Promise.all([loaded(her), ...(data.art2 ? [loaded(guest)] : []), ...(data.art3 ? [loaded(second)] : []), loaded(bg), document.fonts.ready])
+  // Centre the figure whatever the art's width; two or three figures share that side, every face left of x=1680.
+  const centre = (img, x) => { img.style.left = `${x - img.getBoundingClientRect().width / 2}px` }
+  const stand = (img, scale, x) => {
+    const box = her.getBoundingClientRect(), tall = box.height * (scale || 1)
+    img.style.height = `${tall}px`
+    img.style.top = `${box.bottom - tall}px`
+    centre(img, x)
+  }
+  if (data.art3) {
+    stand(guest, data.art2Scale, 1380)
+    stand(second, data.art3Scale, 1720)
+  }
+  else if (data.art2) stand(guest, data.art2Scale, 1512)
+  centre(her, data.art3 ? 280 : data.art2 ? 1165 : 1450)
+  // A floating pet (GPT's cloud; petBox/petBox2: fractions of the art) is left off the cover: it
+  // would land on the other figure's face, and alone it only crowds the figure.
+  const unpet = (img, box) => {
+    if (!box) return
+    const [l, t, r, b] = box.map(v => `${(v * 100).toFixed(2)}%`)
+    img.style.clipPath = `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${l} ${t}, ${r} ${t}, ${r} ${b}, ${l} ${b}, ${l} ${t})`
+  }
+  unpet(her, data.petBox)
+  if (data.art2) unpet(guest, data.petBox2)
+  if (data.art3) unpet(second, data.petBox3)
+
+  // Each footer line stays on one line; a long credit is set smaller to fit the column.
+  const foot = $('.foot')
+  foot.style.whiteSpace = 'nowrap'
+  for (let size = 26; size > 19 && foot.scrollWidth > foot.clientWidth; size -= 1) foot.style.fontSize = `${size}px`
+  // The label stays on one line; a long one (two names at a 跑團) is set smaller to fit the column.
+  const label = $('.label')
+  for (let size = 30; size > 22 && label.getBoundingClientRect().width > text0.clientWidth; size -= 1) label.style.fontSize = `${size}px`
+  const bare = !hooks.children.length
+  text0.classList.toggle('bare', bare)
+  // The Japanese title stays on one line while it can.
+  const ja = $('.ja')
+  ja.style.whiteSpace = 'nowrap'
+  for (let size = parseFloat(getComputedStyle(ja).fontSize); size > 30 && ja.scrollWidth > ja.clientWidth; size -= 2) ja.style.fontSize = `${size}px`
+  if (ja.scrollWidth > ja.clientWidth) ja.style.whiteSpace = ''
+  // Long titles shrink until the text block clears the footer.
+  const h1 = $('h1'), text = $('.text'), limit = $('.foot').getBoundingClientRect().top - 40
+  for (let size = bare ? 216 : 150; size > 64; size -= 6) {
+    h1.style.fontSize = `${size}px`
+    if (text.getBoundingClientRect().bottom <= limit) break
+  }
+  if (bare) {
+    // A little above the middle, where the faces are.
+    const top = text.getBoundingClientRect().top, room = limit - text.getBoundingClientRect().bottom
+    if (room > 0) text.style.top = `${top + room * 0.42}px`
+  }
+  await document.fonts.ready
+  return { textBottom: $('.text').getBoundingClientRect().bottom, limit }
+}
+</script>
+</body>
+</html>

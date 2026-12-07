@@ -1,0 +1,41 @@
+{
+  "id": "deepseek",
+  "name": "DeepSeek",
+  "accent": "#79b9db",
+  "room": "海潮女僕房",
+  "ambient": "waves",
+  "persona": "persona.md",
+  "voice": "voice_reference/deepseek_reference.wav",
+  "portrait": "generated/portrait.png",
+  "rig": "spine_rig/export",
+  "background_day": "background/room_day.png",
+  "background_night": "background/room_night.png",
+  "psd": "spine_fixes/deepseek_fix_template_v3.psd",
+  "stage": "rig",
+  "height": 0.96,
+  "drop": 30,
+  "mouth_half": false,
+  "faces": {
+    "think": { "eye": "awkward" }
+  },
+  "head": {
+    "layers": ["backhair", "head"],
+    "pivot": "head/head/face",
+    "neck": "body/cloth/neck",
+    "angle": 0.5
+  },
+  "sway": {
+    "head/hair/side hair_l": 0.3,
+    "head/hair/side hair_r": 0.2,
+    "head/hair/front hair": 0.3,
+    "head/hair/ear_l": { "angle": 1.5, "pivot": [515, 520] },
+    "head/hair/ear_r": { "angle": 1.5, "pivot": [915, 435] },
+    "head/hair/Ahoge": { "angle": 3, "pivot": [668, 168] },
+    "head/hair accessories/ribbon": { "angle": 1, "pivot": [945, 390] },
+    "tail/generated_portrait": { "angle": 1.5, "pivot": [1185, 1880] },
+    "body/ribbon/topwear2": 0.7,
+    "body/cloth/ribbon_back/ribbon_back": 0.8,
+    "body/cloth/apron/apron1": 0.3,
+    "body/hand_r/hand": { "angle": 0.8, "pivot": [1085, 950] }
+  }
+}

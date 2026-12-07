@@ -1,0 +1,37 @@
+{
+  "id": "grok",
+  "name": "Grok",
+  "accent": "#d5af65",
+  "room": "黑金薔薇房",
+  "ambient": "campfire",
+  "persona": "persona.md",
+  "short_sentence_share": 0.25,
+  "source_share": 0.8,
+  "voice": "voice_reference/grok_reference.wav",
+  "portrait": "generated/portrait.png",
+  "rig": "spine_rig/export",
+  "background_day": "background/room_day.png",
+  "background_night": "background/room_night.png",
+  "psd": "spine_fixes/grok_fix_template_v3.psd",
+  "stage": "rig",
+  "height": 1.0,
+  "drop": 0,
+  "head": {
+    "layers": ["back hair", "head"],
+    "pivot": "head/head/head",
+    "neck": "body/collar/neck",
+    "angle": 0.5
+  },
+  "sway": {
+    "back hair/back hair/back hair_l": { "angle": 0.4, "pivot": [560, 400] },
+    "back hair/back hair/back hair_r": { "angle": 0.4, "pivot": [960, 360] },
+    "back hair/ahoke/ahoke": { "angle": 3, "pivot": [688, 345] },
+    "head/hair/front hair": 0.3,
+    "head/hair/sidehair_l": 0.3,
+    "head/hair/sidehair_r": 0.2,
+    "body/collar/topwear_metal": { "angle": 2.5, "pivot": [745, 955] },
+    "body/collar/ribbon/root_l": { "angle": 2, "pivot": [740, 940] },
+    "body/collar/ribbon/root_r": { "angle": 2, "pivot": [765, 945] },
+    "body/cloth/cloth/cloth#1": 0.3
+  }
+}

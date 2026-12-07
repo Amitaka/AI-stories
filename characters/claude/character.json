@@ -1,0 +1,42 @@
+{
+  "id": "claude",
+  "name": "Claude",
+  "accent": "#d99058",
+  "room": "橙花書房",
+  "ambient": "rain-on-window",
+  "persona": "persona.md",
+  "word_limits": { "けれど": 1 },
+  "voice": "voice_reference/claude_reference.wav",
+  "portrait": "generated/portrait.png",
+  "rig": "spine_rig/export",
+  "background_day": "background/room_day.png",
+  "background_night": "background/room_night.png",
+  "psd": "spine_fixes/claude_fix_template_v3.psd",
+  "stage": "rig",
+  "height": 1.00,
+  "drop": 0,
+  "faces": {
+    "think": { "eye": "smile" }
+  },
+  "head": {
+    "layers": ["back hair", "head"],
+    "pivot": "head/head/head",
+    "neck": "body/cloth/neck",
+    "angle": 0.5
+  },
+  "sway": {
+    "head/hair/sidehair_l": 0.3,
+    "head/hair/sidehair_r": 0.2,
+    "head/hair/bangs": 0.3,
+    "head/hair accessories/ribbon": 0.7,
+    "head/hair accessories/cloth": { "angle": 1, "parent": "head/hair accessories/ribbon" },
+    "head/hair accessories/tassel": { "angle": 2, "parent": "head/hair accessories/ribbon" },
+    "head/hair/ear accessories-l": 2.5,
+    "head/ear accessories/ear accessories-r": 2.5,
+    "body/accessories/tie": 0.7,
+    "body/cloth/cloth#2": 0.6,
+    "body/cloth/metal jewelry": 1.5,
+    "body/cloth/chain": 1.2,
+    "body/cloth/ring": 1.5
+  }
+}

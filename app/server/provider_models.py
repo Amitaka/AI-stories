@@ -1,0 +1,281 @@
+"""Model capabilities read from the installed provider CLIs."""
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+import json
+from pathlib import Path
+import queue
+import re
+import subprocess
+import tempfile
+import threading
+import time
+
+
+EFFORTS = ('none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra')
+PROVIDER_EFFORTS = {
+    'claude': ('low', 'medium', 'high', 'max'),
+    'codex': EFFORTS,
+    'antigravity': ('low', 'medium', 'high', 'xhigh', 'max'),
+    'grok-build': ('low', 'medium', 'high'),
+    'openai-compatible': EFFORTS,
+}
+
+
+class ModelCatalog:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self._key_locks: dict[str, threading.Lock] = {}
+        self.cache: dict[str, tuple[float, dict]] = {}
+        self.renewing: set[str] = set()
+
+    def _lock_for(self, key: str) -> threading.Lock:
+        with self.lock:
+            return self._key_locks.setdefault(key, threading.Lock())
+
+    def for_turn(self, kind: str, exe: str | None) -> dict:
+        """The catalog a turn starts with. Reading it from the CLI takes seconds, so a turn uses
+        whatever copy is cached and an old copy is renewed behind it; only the first read waits."""
+        read = getattr(self, kind.replace('-', '_'))
+        key = exe if kind == 'codex' else f'{kind}:{exe}'
+        cached = self.cache.get(key)
+        if not cached:
+            return read(exe)
+        if time.monotonic() - cached[0] >= 300 and key not in self.renewing:
+            self.renewing.add(key)
+
+            def renew():
+                try:
+                    read(exe, True)
+                finally:
+                    self.renewing.discard(key)
+
+            threading.Thread(target=renew, daemon=True).start()
+        return cached[1]
+
+    def grok_build(self, exe: str | None, refresh: bool = False) -> dict:
+        if not exe or not Path(exe).is_file():
+            return {'models': [], 'default_model': '', 'source': '', 'error': '尚未找到 Grok Build 執行檔。'}
+        key = f'grok-build:{exe}'
+        with self._lock_for(key):
+            cached = self.cache.get(key)
+            if cached and not refresh and time.monotonic() - cached[0] < 300:
+                return cached[1]
+            try:
+                result = self._query_grok_build(exe)
+            except (OSError, ValueError, subprocess.SubprocessError):
+                result = {'models': [], 'default_model': '', 'source': '',
+                          'error': '無法讀取 Grok Build 模型清單，請確認已登入後重新讀取；仍可手動指定模型。'}
+            self.cache[key] = (time.monotonic(), result)
+            return result
+
+    @staticmethod
+    def _query_grok_build(exe: str) -> dict:
+        with tempfile.TemporaryDirectory(prefix='ai-story-models-') as work:
+            report = subprocess.run([exe, '--no-auto-update', 'models'], cwd=work, stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                    encoding='utf-8', errors='replace', check=True, timeout=15,
+                                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)).stdout
+        report = re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]', '', report)
+        default = re.search(r'^Default model:\s*(\S+)\s*$', report, re.M)
+        default_model = default[1] if default else ''
+        ids = list(dict.fromkeys(re.findall(r'^\s*[*-]\s+([a-z0-9][a-z0-9._:/-]*)(?:\s+\(default\))?\s*$', report, re.M)))
+        if not ids:
+            raise ValueError('CLI returned no model IDs')
+        if default_model not in ids:
+            default_model = ''
+        return {'models': [{'id': ident, 'name': ident.replace('grok-', 'Grok ', 1),
+                            'efforts': list(PROVIDER_EFFORTS['grok-build']), 'default_effort': '',
+                            'is_default': ident == default_model} for ident in ids],
+                'default_model': default_model, 'source': 'Grok Build CLI models',
+                'error': '' if default_model else '已讀取可用模型，但 CLI 未回報預設模型；請從清單選擇。'}
+
+    def antigravity(self, exe: str | None, refresh: bool = False) -> dict:
+        if not exe or not Path(exe).is_file():
+            return {'models': [], 'default_model': '', 'source': '', 'error': '尚未找到 Antigravity 執行檔。'}
+        key = f'antigravity:{exe}'
+        with self._lock_for(key):
+            cached = self.cache.get(key)
+            if cached and not refresh and time.monotonic() - cached[0] < 300:
+                return cached[1]
+            try:
+                result = self._query_antigravity(exe)
+            except (OSError, ValueError, subprocess.SubprocessError):
+                result = {'models': [], 'default_model': '', 'source': '',
+                          'error': '無法讀取 Antigravity 模型清單，請確認已登入後重新讀取；仍可手動指定模型。'}
+            self.cache[key] = (time.monotonic(), result)
+            return result
+
+    @staticmethod
+    def _query_antigravity(exe: str) -> dict:
+        # CLI report commands do not generate text or change the saved CLI model.
+        with tempfile.TemporaryDirectory(prefix='ai-story-models-') as work:
+            def report(*args):
+                return subprocess.run([exe, *args], cwd=work, stdin=subprocess.DEVNULL,
+                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                      encoding='utf-8', errors='replace', check=True, timeout=15,
+                                      creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)).stdout
+
+            def rows(output):
+                output = re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]', '', output)
+                return [(m[1], m[2].strip()) for line in output.splitlines()
+                        if (m := re.fullmatch(r'([a-z0-9][a-z0-9._:/-]*)\s+(.+)', line.strip()))]
+
+            available = rows(report('models'))
+            if not available:
+                raise ValueError('CLI returned no model IDs')
+
+            models = {}
+            for ident, name in available:
+                base, _, suffix = ident.rpartition('-')
+                effort = suffix if suffix in PROVIDER_EFFORTS['antigravity'] else ''
+                family = base if effort else ident
+                model = models.setdefault(family, {
+                    'id': family, 'name': re.sub(r'\s+\((Low|Medium|High|XHigh|Max)\)$', '', name, flags=re.I) if effort else name,
+                    'efforts': [], 'default_effort': '', 'variants': {}, 'is_default': False,
+                })
+                if effort:
+                    model['variants'][effort] = ident
+                    model['efforts'] = [e for e in PROVIDER_EFFORTS['antigravity'] if e in model['variants']]
+
+            # Query the CLI default and every variant family's default in one parallel wave
+            # rather than waiting for `/model` first and running a second wave afterwards.
+            def query_default():
+                try:
+                    selected = rows(report('--print', '/model'))
+                    default_id = selected[0][0] if selected else ''
+                    if not default_id:
+                        raise ValueError('CLI returned no default model')
+                    return default_id, ''
+                except (OSError, ValueError, subprocess.SubprocessError):
+                    return '', '已讀取可用模型，但無法確認 CLI 預設模型；請從清單選擇。'
+
+            def resolve(model):
+                try:
+                    selected = rows(report('--print', '/model', '--model', model['id']))
+                    selected_id = selected[0][0] if selected else ''
+                    model['default_effort'] = next((e for e, ident in model['variants'].items() if ident == selected_id), '')
+                except (OSError, ValueError, subprocess.SubprocessError):
+                    pass
+
+            variant_models = [m for m in models.values() if m['variants']]
+            with ThreadPoolExecutor(1 + len(variant_models)) as pool:
+                default_future = pool.submit(query_default)
+                family_futures = [pool.submit(resolve, m) for m in variant_models]
+                default_id, default_error = default_future.result()
+                for future in family_futures:
+                    future.result()
+
+            default_model = ''
+            for model in models.values():
+                if default_id and (default_id == model['id'] or default_id in model['variants'].values()):
+                    model['is_default'] = True
+                    default_model = model['id']
+                    if default_id in model['variants'].values():
+                        model['default_effort'] = next(e for e, ident in model['variants'].items() if ident == default_id)
+
+            return {'models': list(models.values()), 'default_model': default_model,
+                    'source': 'Antigravity CLI models /model', 'error': default_error}
+
+    def codex(self, exe: str | None, refresh: bool = False) -> dict:
+        if not exe or not Path(exe).is_file():
+            return {'models': [], 'default_model': '', 'source': '', 'error': '尚未找到 Codex 執行檔。'}
+        with self._lock_for(exe):
+            cached = self.cache.get(exe)
+            if cached and not refresh and time.monotonic() - cached[0] < 300:
+                return cached[1]
+            try:
+                result = self._query_codex(exe)
+            except (OSError, ValueError, queue.Empty, RuntimeError):
+                result = {'models': [], 'default_model': '', 'source': '',
+                          'error': '無法讀取 Codex 模型清單，請確認已登入後重新讀取；仍可手動指定模型。'}
+            self.cache[exe] = (time.monotonic(), result)
+            return result
+
+    @staticmethod
+    def _query_codex(exe: str) -> dict:
+        # Reading capabilities creates no conversation and runs no model inference.
+        with tempfile.TemporaryDirectory(prefix='ai-story-models-') as work:
+            proc = subprocess.Popen([exe, 'app-server'], cwd=work, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL, encoding='utf-8', errors='replace',
+                                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+            events = queue.Queue()
+            def read():
+                try:
+                    for line in proc.stdout:
+                        try:
+                            events.put(json.loads(line))
+                        except ValueError:
+                            pass
+                finally:
+                    events.put(None)
+            reader = threading.Thread(target=read, daemon=True)
+            reader.start()
+            deadline = time.monotonic() + 15
+            def send(ident, method, params):
+                proc.stdin.write(json.dumps({'id': ident, 'method': method, 'params': params}) + '\n')
+                proc.stdin.flush()
+                while True:
+                    event = events.get(timeout=max(0.01, deadline - time.monotonic()))
+                    if event is None:
+                        raise RuntimeError('CLI exited')
+                    if event.get('id') == ident:
+                        if event.get('error'):
+                            raise RuntimeError('CLI rejected capability request')
+                        return event['result']
+            try:
+                send(1, 'initialize', {'clientInfo': {'name': 'ai_story_settings', 'version': '1.0'}})
+                proc.stdin.write('{"method":"initialized","params":{}}\n')
+                proc.stdin.flush()
+                rows = []
+                cursor = None
+                ident = 2
+                while True:
+                    page = send(ident, 'model/list', {'limit': 100, 'cursor': cursor})
+                    rows.extend(page.get('data', []))
+                    cursor = page.get('nextCursor')
+                    if not cursor or len(rows) > 1000:
+                        break
+                    ident += 1
+                models = [{'id': m['model'], 'name': m.get('displayName') or m['model'],
+                           'efforts': [e['reasoningEffort'] for e in m.get('supportedReasoningEfforts', [])],
+                           'default_effort': m.get('defaultReasoningEffort') or '',
+                           'is_default': bool(m.get('isDefault'))}
+                          for m in rows if not m.get('hidden')]
+                return {'models': models, 'default_model': next((m['id'] for m in models if m['is_default']), ''),
+                        'source': 'Codex CLI model/list', 'error': ''}
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                proc.wait()
+                reader.join(timeout=1)
+                proc.stdin.close()
+                proc.stdout.close()
+
+
+def runtime_settings(provider: dict, catalog: dict, voiced: bool) -> dict:
+    model = (provider.get('talk_model') if voiced else '') or provider.get('model') or ''
+    effort = (provider.get('talk_reasoning_effort') if voiced else '') or provider.get('reasoning_effort') or ''
+    if provider['kind'] == 'antigravity':
+        model = model or catalog.get('default_model', '')
+        match = next((m for m in catalog.get('models', [])
+                      if m['id'] == model or model in m.get('variants', {}).values()), None)
+        if match:
+            fixed_effort = next((e for e, ident in match.get('variants', {}).items() if ident == model), '')
+            # A separate talk model inherits only efforts that it supports.
+            if voiced and provider.get('talk_model') and not provider.get('talk_reasoning_effort'):
+                if effort not in match['efforts'] or (fixed_effort and effort != fixed_effort):
+                    effort = ''
+            if effort and (effort not in match['efforts'] or (fixed_effort and effort != fixed_effort)):
+                raise ValueError(f'{model} 不支援推理強度 {effort}，請調整接口設定。')
+            effort = effort or fixed_effort or match['default_effort']
+            model = match.get('variants', {}).get(effort, model)
+        return {'model': model, 'reasoning_effort': effort}
+    if provider['kind'] in ('codex', 'grok-build'):
+        model = model or catalog.get('default_model', '')
+        match = next((m for m in catalog.get('models', []) if m['id'] == model), None)
+        if match:
+            if effort and effort not in match['efforts']:
+                raise ValueError(f'{model} 不支援推理強度 {effort}，請調整接口設定。')
+            effort = effort or match['default_effort']
+    return {'model': model, 'reasoning_effort': effort}

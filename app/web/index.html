@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI 說故事</title>
+  <link rel="icon" href="/favicon.ico" sizes="any" />
+  <link rel="icon" type="image/png" sizes="256x256" href="/icon-256.png" />
+</head>
+<body class="title">
+  <main id="stage">
+    <div id="room">
+      <div id="bg"></div>
+      <div id="bg-day"></div>
+      <div id="night"></div>
+      <div id="lamp"></div>
+    </div>
+    <canvas id="guest" hidden></canvas>
+    <canvas id="guest2" hidden></canvas>
+    <canvas id="character"></canvas>
+    <div id="vignette"></div>
+
+    <!-- Everything on top of the room, scaled together for big screens (see fitUi in main.ts). -->
+    <div id="ui">
+    <header id="top">
+      <div id="now">
+        <div id="story-title">AI 說故事</div>
+        <div id="story-part"></div>
+      </div>
+      <div id="top-right">
+        <div id="tts-status" title="語音合成狀態"></div>
+        <div id="clock"></div>
+        <button id="now-playing" title="打開音樂面板 (M)" hidden><span class="note">♪</span><span class="name"></span></button>
+      </div>
+    </header>
+
+    <div id="part-card" hidden>
+      <div class="ja"></div>
+      <div class="zh"></div>
+    </div>
+
+    <button type="button" id="figure" hidden title="放大看" aria-haspopup="dialog"><img alt="原文附的圖" /></button>
+
+    <section id="box">
+      <div id="name">說書人</div>
+      <img id="guest-avatar" alt="一起聽故事的客人" hidden />
+      <img id="guest2-avatar" alt="第二位玩家" hidden />
+      <!-- Scroll the wheel up over the room to unroll the story told so far; down past the end rolls it back. -->
+      <div id="history" aria-label="剛才說過的故事">
+        <ol></ol>
+        <div class="here"><button type="button" class="now" title="回到現在（往下滾或 Esc）">▼ 回到現在</button></div>
+      </div>
+      <p id="ja"></p>
+      <p id="zh"></p>
+      <div id="hint"></div>
+      <div id="next-mark" hidden>▼</div>
+      <!-- 插話: shown while the story is paused. She answers (and a guest who is listening may add a line), then the story goes on. -->
+      <form id="interject" hidden>
+        <!-- The same row of tabs as the chat dock below, so there is one place to talk: 插話 first while a story is told. -->
+        <nav class="dock-modes" role="tablist" aria-label="對話種類">
+          <button type="button" class="on" role="tab" aria-selected="true" title="對正在講的故事說點什麼 (T)">插話</button>
+          <button type="button" data-go="story" role="tab">點故事</button>
+          <button type="button" data-go="discuss" role="tab" hidden>聊書</button>
+          <button type="button" data-go="talk" role="tab">閒聊</button>
+          <button type="button" data-go="trpg" role="tab">跑團</button>
+        </nav>
+        <div class="interject-row">
+          <textarea id="interject-input" rows="1" maxlength="300" aria-label="插話"></textarea>
+          <button type="submit" id="interject-send" title="說給她聽 (Enter)" aria-label="送出"><svg viewBox="0 0 24 24"><path d="M3 20l18-8L3 4v6l12 2-12 2z"/></svg></button>
+        </div>
+      </form>
+      <!-- Chats (點故事 / 閒聊 / 跑團) happen right here in the box, so nothing covers
+           the character or the room. The side panel on the left is only the 對話紀錄. -->
+      <figure id="work-window" hidden><img alt=""><figcaption></figcaption></figure>
+      <div id="talk-dock" hidden>
+        <nav class="dock-modes" role="tablist" aria-label="對話種類">
+          <button type="button" id="dock-interject" role="tab" title="對正在講的故事說點什麼 (T)" hidden>插話</button>
+          <button type="button" data-mode="story" role="tab">點故事</button>
+          <button type="button" data-mode="talk" role="tab">閒聊</button>
+          <button type="button" data-mode="trpg" role="tab">跑團</button>
+          <button type="button" id="dock-cowrite" role="tab" title="帶自己的稿子來，一起改、一起想">寫故事</button>
+          <span class="dock-length" role="radiogroup" aria-label="故事長度" title="接下來要寫或續寫的故事長度">
+            <span class="label">長度</span>
+            <button type="button" role="radio" data-length="5">5 分</button>
+            <button type="button" role="radio" data-length="15">15 分</button>
+            <button type="button" role="radio" data-length="30">30 分</button>
+            <button type="button" role="radio" data-length="60">1 小時</button>
+          </span>
+        </nav>
+        <p class="dock-reply" hidden></p>
+        <div class="dock-books"></div>
+        <div class="dock-choices"></div>
+        <div class="dock-status" hidden><span class="dots"><i></i><i></i><i></i></span><span class="label"></span><button type="button" id="talk-stop" class="text-btn">停下來</button></div>
+        <div id="talk-attachment" hidden>
+          <img alt="">
+          <span role="status" hidden>圖片上傳中…</span>
+          <button type="button" title="不傳這張了" aria-label="不傳這張了">×</button>
+        </div>
+        <form id="talk-form">
+          <button type="button" id="talk-history" title="對話紀錄"><svg viewBox="0 0 24 24"><path d="M13 3a9 9 0 0 0-9 9H1l4 4 4-4H6a7 7 0 1 1 2.05 4.95l-1.42 1.42A9 9 0 1 0 13 3zm-1 5v5l4.25 2.52.77-1.28-3.52-2.09V8z"/></svg></button>
+          <textarea id="talk-input" rows="1"></textarea>
+          <input type="file" id="talk-image-file" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+          <button type="button" id="talk-attach" title="附一張圖片給她看（也可以直接貼上或拖進來）" aria-label="附一張圖片" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 3H5a2 2 0 0 0-2 2v14c0 1.1.9 2 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm0 16H5V5h14v14zM6 17h12l-4-5-3 4-2-3z"/></svg></button>
+          <button type="submit" id="talk-send" aria-label="送出"><svg viewBox="0 0 24 24"><path d="M3 20l18-8L3 4v6l12 2-12 2z"/></svg></button>
+          <button type="button" id="talk-close" title="收起 (Esc)" aria-label="收起">×</button>
+        </form>
+      </div>
+    </section>
+
+    <nav id="controls">
+      <button id="btn-prev" title="上一句 (←)"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button>
+      <button id="btn-play" title="暫停 / 繼續 (空白鍵)"><svg viewBox="0 0 24 24"><path class="i-pause" d="M7 5h4v14H7zM13 5h4v14h-4z"/><path class="i-play" d="M7 4v16l13-8z"/></svg></button>
+      <button id="btn-next" title="下一句 (→ / Enter)"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button>
+      <button id="btn-auto" class="toggle on" title="自動播放 (A)"><span>AUTO</span></button>
+      <span class="sep"></span>
+      <button id="btn-chat" title="跟說書人聊天 (C)"><svg viewBox="0 0 24 24"><path d="M4 4h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9l-5 4v-4H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/></svg><i id="chat-dot" hidden></i></button>
+      <button id="btn-invite" title="邀請朋友一起聽 (I)" aria-label="邀請朋友一起聽" aria-expanded="false" aria-controls="invite-popover"><svg viewBox="0 0 24 24"><path d="M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM1 21v-3c0-5 16-5 16 0v3zM19 7V4h2v3h3v2h-3v3h-2V9h-3V7z"/></svg></button>
+      <button id="btn-chapters" title="章節"><svg viewBox="0 0 24 24"><path d="M4 6h16v2H4zM4 11h16v2H4zM4 16h10v2H4z"/></svg></button>
+      <button id="btn-library" title="故事書架"><svg viewBox="0 0 24 24"><path d="M4 4h4v16H4zM9 4h4v16H9zM14.5 4.6l3.8-1 4 15.5-3.8 1z"/></svg></button>
+      <button id="btn-music" title="音樂 (M)"><svg viewBox="0 0 24 24"><path d="M9 4v11.3A3.5 3.5 0 1 0 11 18.5V8h8V4z"/></svg></button>
+      <button id="btn-settings" title="設定"><svg viewBox="0 0 24 24"><path d="M4 7h9v2H4zM17 7h3v2h-3zM13 5h4v6h-4zM4 15h3v2H4zM11 15h9v2h-9zM7 13h4v6H7z"/></svg></button>
+    </nav>
+    <section id="invite-popover" hidden role="dialog" aria-label="邀請朋友一起聽"></section>
+
+    <!-- 一起寫故事: the writing desk takes the left of the room; she and the subtitle box move to the right. -->
+    <section id="desk" hidden aria-label="創作桌"></section>
+
+    <aside id="panel-chat" hidden>
+      <header>
+        <h2 id="chat-title">對話紀錄</h2>
+        <div class="chat-tools">
+          <button id="chat-reset" class="text-btn" title="清空對話，重新開始">新對話</button>
+          <button class="close" aria-label="關閉">×</button>
+        </div>
+      </header>
+      <ol class="chat-log" data-mode="story"></ol>
+      <ol class="chat-log" data-mode="talk" hidden></ol>
+      <ol class="chat-log" data-mode="trpg" hidden></ol>
+      <div id="chat-status" hidden><span class="dots"><i></i><i></i><i></i></span><span class="label"></span><button id="chat-stop" class="text-btn">停下來</button></div>
+      <p class="chat-foot">在下面的字幕框跟說書人說話。</p>
+    </aside>
+
+    <aside id="panel-library" class="panel" hidden>
+      <header>
+        <h2>書架</h2><button class="close" aria-label="關閉">×</button>
+        <nav class="shelf-tabs" role="tablist" aria-label="書架分類">
+          <button data-tab="story" role="tab">說故事</button>
+          <button data-tab="talk" role="tab">閒聊</button>
+          <button data-tab="trpg" role="tab">跑團</button>
+          <button data-tab="shared" role="tab">共用書單</button>
+          <button data-tab="cowrite" role="tab">寫故事</button>
+        </nav>
+      </header>
+      <section class="shelf-pane" data-pane="story">
+        <div class="shelf-intro">
+          <p>想聽新故事，跟說書人說想聽什麼就好，她會寫好放上書架。</p>
+          <button class="text-btn" data-open="story">跟說書人點故事</button>
+        </div>
+        <div class="shelf-reading" id="shelf-reading" hidden>
+          <p></p>
+          <button class="text-btn">放回書架</button>
+        </div>
+        <details class="shelf-wishes" id="shelf-wishes" hidden>
+          <summary>想聽的書<span class="count"></span></summary>
+          <ul></ul>
+        </details>
+        <p class="panel-note" id="library-note" hidden></p>
+        <details class="shelf-group" data-group="books">
+          <summary>點的書<span class="count"></span></summary>
+          <div class="shelf-cats"></div>
+        </details>
+      </section>
+      <section class="shelf-pane" data-pane="talk" hidden>
+        <div class="mode-card">
+          <h3>與說書人閒聊</h3>
+          <p>不想聽故事的時候，也可以就這樣跟說書人聊聊天。說什麼都可以，她會用自己的聲音回你。</p>
+          <div class="actions" id="talk-actions"></div>
+          <p class="mode-status" id="talk-status"></p>
+        </div>
+        <p class="shelf-label">或是這樣開頭</p>
+        <div class="starters" id="talk-starters"></div>
+      </section>
+      <section class="shelf-pane" data-pane="shared" hidden>
+        <p class="shared-intro"></p>
+        <div class="seg shared-filter" id="shared-filter" role="group" aria-label="要看哪些書"></div>
+        <p class="panel-note" id="shared-note" hidden></p>
+        <ul class="shared-list" id="shared-list"></ul>
+      </section>
+      <section class="shelf-pane" data-pane="cowrite" hidden>
+        <div class="mode-card" id="cowrite-card"></div>
+      </section>
+      <section class="shelf-pane" data-pane="trpg" hidden>
+        <div class="mode-card" id="trpg-card"></div>
+        <div class="mode-card" id="autotrpg-card"></div>
+              <div id="trio-card" class="trpg-card"></div>
+              <div id="party-card" class="trpg-card"></div>
+      </section>
+    </aside>
+
+    <aside id="panel-chapters" class="panel" hidden>
+      <header><button id="chapters-back" class="back" aria-label="回書架" title="回書架" hidden>‹</button><h2>章節</h2><button class="close" aria-label="關閉">×</button></header>
+      <p id="chapters-book" hidden></p>
+      <ul id="chapter-list"></ul>
+    </aside>
+
+    <aside id="panel-settings" class="panel" hidden>
+      <header><button id="settings-back" class="back" aria-label="返回" hidden>‹</button><h2>設定</h2><button class="close" aria-label="關閉">×</button></header>
+      <div id="settings-main">
+        <label class="slider">說書人的聲音 <input type="range" id="vol-voice" min="0" max="1" step="0.01" /></label>
+        <label class="check"><input type="checkbox" id="typewriter" /> 字幕跟著聲音逐字出現</label>
+        <label class="check"><input type="checkbox" id="show-ja" /> 顯示日文原句</label>
+        <label class="check"><input type="checkbox" id="dim-box" /> 字幕框更透明</label>
+        <label class="check"><input type="checkbox" id="hide-top" /> 隱藏上方的書名、時鐘與音樂</label>
+        <label class="check"><input type="checkbox" id="hide-work" /> 隱藏她工作時的 Q 版小窗</label>
+        <div class="time-row">
+          <label class="check"><input type="checkbox" id="force-time" /> 固定房間的日夜</label>
+          <div class="seg" id="room-time" role="group" aria-label="房間的日夜">
+            <button type="button" data-time="day">白天</button>
+            <button type="button" data-time="night">夜晚</button>
+          </div>
+        </div>
+        <label class="check"><input type="checkbox" id="live-greetings" disabled /> 客人入場與送客的台詞由 AI 即時寫</label>
+        <p class="panel-note" id="live-greetings-note">關閉後改說預先寫好的台詞，不呼叫接口，比較省。</p>
+        <label class="ai-row">中文字幕與介面 <select id="ui-script">
+          <option value="hant" data-keep-script>繁體中文</option>
+          <option value="hans" data-keep-script>简体中文</option>
+        </select></label>
+        <label class="ai-row">視窗大小 <select id="window-size">
+          <option value="">自由調整</option>
+          <option value="1280x720">1280 × 720</option>
+          <option value="1600x900">1600 × 900</option>
+          <option value="1920x1080">1920 × 1080</option>
+          <option value="2560x1440">2560 × 1440</option>
+        </select></label>
+        <p class="panel-note">選固定大小後，拖到別的螢幕會自動調回這個大小；螢幕放不下時縮成放得下的最大 16:9。</p>
+        <p class="panel-note" id="window-size-note" hidden>這個視窗不能調整大小，只有用 Start-AI 開的播放器視窗可以。</p>
+        <p class="panel-note">音樂和環境音在「音樂」面板。</p>
+        <details class="advanced">
+        <summary>進階<small>語音輸入、AI 接口、隱私、清除記憶與統計</small></summary>
+        <fieldset class="adv-group mic-settings">
+          <legend>語音輸入</legend>
+          <label class="check"><input type="checkbox" id="mic-enabled" /> 用麥克風說話代替打字</label>
+          <p class="panel-note">說的話會先填進輸入框，看過再自己送出。辨識在這台電腦上做，錄音不會留下來。</p>
+          <label class="ai-row">麥克風 <select id="mic-device">
+            <option value="">跟著系統預設</option>
+          </select></label>
+          <p class="panel-note" id="mic-device-note">還沒允許過麥克風。按一次輸入框旁的麥克風、允許之後，這裡才列得出裝置名稱。</p>
+          <label class="ai-row">我說的是 <select id="mic-language">
+            <option value="zh">中文</option>
+            <option value="ja">日文</option>
+            <option value="auto">自動判斷</option>
+          </select></label>
+          <label class="ai-row">怎麼按 <select id="mic-mode">
+            <option value="hold">按住說話，放開結束</option>
+            <option value="toggle">點一下開始，再點一下結束</option>
+          </select></label>
+        </fieldset>
+        <button id="open-ai" type="button" class="menu-row"><span>AI 接口</span><small id="ai-summary"></small><span class="chev">›</span></button>
+        <fieldset class="adv-group">
+          <legend>隱私</legend>
+          <label class="check"><input type="checkbox" id="show-persona" /> 顯示角色書</label>
+          <label class="check"><input type="checkbox" id="show-memory" /> 顯示她記得的事</label>
+          <p class="panel-note">沒勾時，右上角不顯示角色書與「記得的事」，創作桌不顯示「她的筆記」，參考資料裡也不列她看得到那本書的簡介和你的心得。只是把入口收起來，她照樣記得、照樣會用。五位人物共用。</p>
+        </fieldset>
+        <fieldset class="adv-group danger">
+          <legend>清除記憶</legend>
+          <p class="panel-note">一次清空每位人物「記得的事」裡的全部內容：閒聊記憶、選書心得、說書心得、讀書紀錄，以及每本書的讀後筆記。書、對話紀錄、角色書與統計不會動。清除後無法復原。</p>
+          <button id="forget-all" type="button" class="text-btn danger">清除所有人物的記憶</button>
+          <p class="panel-note" id="forget-all-status" role="status" hidden></p>
+        </fieldset>
+        <fieldset class="adv-group danger">
+          <legend>清除統計</legend>
+          <p class="panel-note">把每位人物房間「統計」裡累計的數字歸零：聆聽時間、今天與近七天的紀錄、閒聊常聊的話題。讀過幾本、聽到哪裡是從書架和讀書紀錄算出來的，不會變；她們的記憶也不會動。清除後無法復原。</p>
+          <button id="clear-stats" type="button" class="text-btn danger">清除所有人物的統計</button>
+          <p class="panel-note" id="clear-stats-status" role="status" hidden></p>
+        </fieldset>
+        </details>
+      </div>
+      <section id="ai-settings" aria-label="AI 接口設定" hidden></section>
+    </aside>
+
+    <aside id="panel-music" class="panel" hidden>
+      <header><h2>音樂</h2><button class="close" aria-label="關閉">×</button></header>
+      <section class="np">
+        <div class="np-title">還沒有音樂</div>
+        <div class="np-sub"></div>
+        <div class="np-bar"><i></i></div>
+        <div class="np-time"><span class="pos">0:00</span><span class="dur">0:00</span></div>
+        <div class="np-controls">
+          <button id="music-prev" title="上一首"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button>
+          <button id="music-toggle" class="big" title="暫停 / 播放音樂"><svg viewBox="0 0 24 24"><path class="i-pause" d="M7 5h4v14H7zM13 5h4v14h-4z"/><path class="i-play" d="M7 4v16l13-8z"/></svg></button>
+          <button id="music-next" title="下一首"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button>
+        </div>
+        <div class="modes" role="radiogroup" aria-label="播放模式">
+          <button data-mode="shuffle" role="radio">隨機播放</button>
+          <button data-mode="loop" role="radio">全部循環</button>
+          <button data-mode="one" role="radio">單曲循環</button>
+        </div>
+      </section>
+      <label class="slider">音樂音量 <input type="range" id="vol-music" min="0" max="1" step="0.01" /></label>
+      <label class="ai-row">環境音 <select id="ambient-sound"></select></label>
+      <label class="slider">環境音音量 <input type="range" id="vol-ambient" min="0" max="1" step="0.01" /></label>
+      <div id="music-list"></div>
+      <p class="panel-note">把音樂檔或 zip 丟進專案的 music 資料夾，一分鐘內就會出現在這裡。</p>
+    </aside>
+
+    <div id="ending" hidden>
+      <div class="ending-card">
+        <button class="ending-close" aria-label="關閉" title="關閉 (Esc)">×</button>
+        <p class="ending-line"></p>
+        <div class="ending-actions"></div>
+        <p class="ending-note"></p>
+      </div>
+    </div>
+
+    <!-- The title screen: the room and the character show through; a click or key anywhere starts. -->
+    <div id="splash" role="button" tabindex="0" aria-label="點一下開始">
+      <div class="splash-title">
+        <h1>AI 說故事</h1>
+        <p id="splash-who"></p>
+        <p id="splash-ja"></p>
+        <p id="splash-line"></p>
+      </div>
+      <p id="splash-start"><span>點一下開始</span><small>click to start</small></p>
+    </div>
+    </div>
+  </main>
+  <script type="module" src="/src/entry.ts"></script>
+</body>
+</html>

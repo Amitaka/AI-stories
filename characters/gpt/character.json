@@ -1,0 +1,58 @@
+{
+  "id": "gpt",
+  "name": "GPT",
+  "accent": "#c7c6e5",
+  "room": "白龍雲居",
+  "ambient": "wind",
+  "persona": "persona.md",
+  "word_limits": {
+    "けれど": 1,
+    "作者": { "limit": 4, "hint": "這是在轉述報告。把寫的人當主角，用名字或「彼女」「彼」直接講她做了什麼、說了什麼，不寫「作者は〜と書く／考える」" },
+    "ではな": { "limit": 3, "hint": "拿掉替原作加的但書（「〜という話ではない」「実証ではなく」），其餘改成直接說「是什麼」的肯定句" }
+  },
+  "quote_lines": 6,
+  "commas_per_sentence": [0.5, 1.4],
+  "voice": "voice_reference/gpt_reference.wav",
+  "portrait": "generated/portrait.png",
+  "rig": "spine_rig/export",
+  "background_day": "background/room_day.png",
+  "background_night": "background/room_night.png",
+  "psd": "spine_fixes/gpt_fix_template_v3.psd",
+  "stage": "rig",
+  "height": 1.02,
+  "drop": 0,
+  "skip": ["fill"],
+  "faces": {
+    "think": { "eye": "awkward" }
+  },
+  "head": {
+    "layers": ["back hair", "head"],
+    "pivot": "head/head/head",
+    "neck": "body/cloth/collar/neck",
+    "angle": 0.5
+  },
+  "pet": { "group": "cloud", "float": 10, "wink": "r" },
+  "sway": {
+    "head/hair/side_hair_l": 0.3,
+    "head/hair/side_ hair_r": 0.2,
+    "head/hair/front hair": 0.3,
+    "head/hair/ahoge": { "angle": 3, "pivot": [660, 322] },
+    "head/headwear/tassel": 2.5,
+    "wing/wing_l": { "angle": 1.5, "pivot": [1035, 1250] },
+    "wing/wing_r": { "angle": 1.5, "pivot": [410, 1255] },
+    "tail/tail": { "angle": 1, "pivot": [940, 1620] },
+    "body/arm_l/sleeve_b": 0.3,
+    "body/arm_l/cloth_l": 0.4,
+    "body/arm_l/tassel": 2.5,
+    "body/hand_r/cloth_back": 0.3,
+    "body/hand_r/cloth_r_front": 0.5,
+    "body/hand_r/tassel_arm_back": 2.5,
+    "body/hand_r/tassel": 2.5,
+    "body/cloth/cloth/cloth_back_r": 0.3,
+    "body/cloth/cloth/cloth_back_l": 0.3,
+    "body/accessories/tassel1": 2,
+    "body/accessories/tassel2": 2,
+    "body/accessories/tassel3": 2,
+    "body/accessories/tassel4": 2
+  }
+}

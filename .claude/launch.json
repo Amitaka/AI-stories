@@ -1,0 +1,16 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "web-dev",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "app/web", "run", "dev"],
+      "port": 5181
+    },
+    {
+      "name": "player",
+      "url": "http://127.0.0.1:7871",
+      "port": 7871
+    }
+  ]
+}

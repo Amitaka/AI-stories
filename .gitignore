@@ -1,0 +1,61 @@
+# TTS engine: its own git repo, virtualenv and model cache
+Irodori-TTS/
+
+# Environments, builds, caches
+**/.venv/
+**/__pycache__/
+**/node_modules/
+app/web/dist/
+*.log
+*.tmp.wav
+
+# Machine-local settings
+app/config.json
+app/ai-providers.json
+app/ai-providers.tmp
+app/user-profile.md
+app/user-profile-*.tmp
+.claude/settings.local.json
+
+# The listener's own music (large, not ours to share)
+music/
+
+# Character-local generated audio, conversations, progress and fetched novel text
+characters/*/output/
+characters/*/stories/*/progress.json
+characters/*/stories/*/request.json
+characters/*/stories/*/review.json
+characters/*/stories/*/review-*.tmp
+characters/*/stories/*/interject.json
+characters/*/stories/*/interject.tmp
+characters/*/stories/*/together/
+characters/*/stories/*/discuss/
+characters/*/stories/_discuss/
+characters/*/stories/_chat/
+characters/*/stories/_talk/
+characters/*/stories/_relay/
+characters/*/stories/_duet/
+characters/*/stories/_trpg/
+characters/*/stories/_sources/
+# Pictures of the original a book shows while it is told (copied from _sources/ by the check)
+characters/*/stories/*/img/
+
+# Art sources and voice audio stay outside git (kept and backed up separately)
+*.psd
+*.clip
+*.wav
+
+characters/*/relations-state.json
+characters/*/relations-*.tmp
+
+# 一起寫故事: the listener's own manuscripts, and each character's talk and notes about them
+works/
+characters/*/cowrite/
+/output/
+# 介紹影片：分段腳本與回放資料由 lines/build_segments.py 產生，裡面帶著稿子、劇本與跑團記錄的內容
+/tools/intro_video/fixtures/
+/tools/intro_video/segments/
+/tools/intro_video/lines/*-voices.json
+/tools/intro_video/lines/desk.json
+# 圖示原稿的備份：原稿只留 tools/launcher/icon.png
+/tools/launcher/Originals/
