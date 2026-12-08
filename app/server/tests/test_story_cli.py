@@ -260,6 +260,13 @@ class NativeStoryCliTests(unittest.TestCase):
                     'name': 'mcp_ai_story_list_files', 'title': 'Run mcp_ai_story_list_files', 'kind': 'other',
                     'rawInput': {'toolSummary': 'List library files'}}, kind))
                 self.assertFalse(_is_story_permission({'name': 'run_command', 'title': 'Run run_command'}, kind))
+                # Antigravity 1.5.26 wraps every MCP call in `call_mcp_tool`.
+                for server, tool, allowed in (('ai_story', 'list_files', True), ('other', 'list_files', False),
+                                              ('ai_story', 'run_command', False)):
+                    wrapped = {'Arguments': {}, 'ServerName': server, 'ToolName': tool}
+                    self.assertEqual(_is_story_permission({
+                        'name': 'call_mcp_tool', 'title': f'MCP Tool {tool}', 'kind': 'execute',
+                        'args': wrapped, 'rawInput': wrapped}, kind), allowed)
 
     def test_other_providers_keep_full_source_reads_and_original_errors(self):
         with tempfile.TemporaryDirectory() as folder:

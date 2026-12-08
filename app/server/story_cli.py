@@ -332,8 +332,9 @@ def _is_story_permission(call, provider_kind=None):
     names = {tool['name'] for tool in story_tool_definitions(provider_kind)}
     raw = call.get('rawInput') or {}
     if isinstance(raw, dict):
-        server = raw.get('server_name') or raw.get('serverName') or raw.get('server')
-        tool = raw.get('tool_name') or raw.get('toolName') or raw.get('tool')
+        # Antigravity 1.5.26 wraps every MCP call in `call_mcp_tool` and names the server and tool here.
+        server = raw.get('server_name') or raw.get('serverName') or raw.get('ServerName') or raw.get('server')
+        tool = raw.get('tool_name') or raw.get('toolName') or raw.get('ToolName') or raw.get('tool')
         if server == 'ai_story' and tool in names:
             return True
         if raw.get('variant') == 'UseTool' and any(tool == f'ai_story__{name}' for name in names):

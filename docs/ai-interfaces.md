@@ -34,7 +34,7 @@ Antigravity 從已安裝 CLI 的 `agy models` 讀取可用模型，透過 `agy -
 
 - Claude Code 使用現有安裝，登入入口為專案的 `Login-Claude.cmd`。
 - [Codex CLI](https://learn.chatgpt.com/docs/cli) 使用 `codex login` 登入；`codex login status` 可確認狀態。播放器使用唯讀沙箱並忽略使用者的 `config.toml`，但 Codex 仍會讀取全域的 `~/.codex/AGENTS.md`（即 Codex 桌面版「設定 → 個人化」編輯的那份），裡面的人設指示會一起送進播放器的呼叫。點故事可用 `codex exec resume` 續接，閒聊使用非持久工作階段。
-- 閒聊、讀後討論等語音對話每次透過 Claude Code 以外的 CLI 回話，都會在該對話資料夾寫下 `last_reply.log`：開始時間、接口、模型、強度與是否開放搜尋，以及每個步驟（搜尋關鍵字、回覆、用量）抵達的秒數和結束狀態；下一則回覆開始時覆寫。回覆很慢時，看它判斷是在搜尋、在生成，還是遲遲沒有輸出。
+- 閒聊、讀後討論等語音對話每次透過 Claude Code 以外的 CLI 回話，都會在該對話資料夾寫下 `last_reply.log`：開始時間、接口、模型、強度與是否開放搜尋，以及每個步驟（搜尋關鍵字、回覆、用量）抵達的秒數和結束狀態；CLI 以失敗結束時另記它最後印出的幾行錯誤訊息（`stderr`）。下一則回覆開始時覆寫。Antigravity 被 Google 的內容安全審查擋下時，播放器顯示的是審查擋下而不是登入提示。回覆很慢時，看它判斷是在搜尋、在生成，還是遲遲沒有輸出。
 
 ### Antigravity
 

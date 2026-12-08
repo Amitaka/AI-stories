@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPResponse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import io
 import json
 import os
 import shutil
@@ -673,6 +674,35 @@ class TransportTests(unittest.TestCase):
         self.assertIn('input_tokens', first)
         self.assertTrue(first.splitlines()[-1].endswith('exit 0'))
         self.assertIn('text (10 chars)', second)
+
+    def test_trace_names_antigravity_steps_and_why_a_call_failed(self):
+        def step(**body):
+            return {'event': 'step_update', 'step_update': {'conversation_id': 'c', **body}}
+        search = {'name': 'search_web', 'parameters': {'query': '映画 評判'}}
+        output = '\n'.join(json.dumps(e) for e in [
+            {'event': 'init', 'init': {'tools': ['search_web'], 'permission_mode': 'request-review'}},
+            step(state='ACTIVE', step_type='tool', tool_name='search_web', tool_info=search),
+            step(state='ACTIVE', step_type='agent_response', text_delta='聞い'),
+            step(state='DONE', step_type='agent_response', usage={'input_tokens': 9}),
+            {'event': 'result', 'result': {'status': 'ERROR', 'response': '', 'error': 'blocked by content safety filters'}},
+        ]) + '\n'
+        with tempfile.TemporaryDirectory() as temp:
+            trace = Path(temp) / 'last_reply.log'
+            proc = cli_proc(output, 3)
+            proc.stderr = io.StringIO('error: The prompt could not be submitted.\n')
+            runner = ProviderRunner({'kind': 'antigravity', 'name': 'Antigravity CLI', 'model': 'm1'})
+            with patch.object(ProviderSettings, 'executable', return_value='agy.exe'), patch(
+                    'provider_runner.subprocess.Popen', return_value=proc):
+                with self.assertRaisesRegex(ValueError, '內容安全審查'):
+                    runner.complete('角色書', '你好', {}, trace=trace)
+            text = trace.read_text(encoding='utf-8')
+        self.assertRegex(text, r'\d+\.\ds tool search_web ACTIVE \{"query": "映画 評判"\}')
+        self.assertNotIn('聞い', text)  # Pieces of a reply still arriving are not steps.
+        self.assertIn('agent_response DONE {"input_tokens": 9}', text)
+        self.assertIn('result ERROR blocked by content safety filters', text)
+        self.assertIn('stderr error: The prompt could not be submitted.', text)
+        self.assertTrue(text.strip().endswith('exit 3'))
+        self.assertNotIn('?', text)
 
     def test_story_tools_reject_cross_character_paths_runtime_and_arbitrary_commands(self):
         with tempfile.TemporaryDirectory() as temp:

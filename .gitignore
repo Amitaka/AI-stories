@@ -57,5 +57,8 @@ characters/*/cowrite/
 /tools/intro_video/segments/
 /tools/intro_video/lines/*-voices.json
 /tools/intro_video/lines/desk.json
+# 片頭動畫：小鎮的逐格畫面由 tools/story_video/op/town/render_town.py 從 town.blend 算出來
+/tools/story_video/op/town/frames/
+*.blend1
 # 圖示原稿的備份：原稿只留 tools/launcher/icon.png
 /tools/launcher/Originals/

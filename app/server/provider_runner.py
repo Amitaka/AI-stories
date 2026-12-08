@@ -297,6 +297,9 @@ class ProviderRunner:
                     if kind == 'claude' and safeguards_flagged(out) is not None:
                         raise ValueError(f'這一則被{safeguards_flagged(out) or "模型"}的安全審查擋下來了。'
                                          '正常的內容偶爾也會被誤判，再試一次；一直被擋的話換一個模型。')
+                    if kind == 'antigravity' and content_filtered(out + self.stderr_tail):
+                        raise ValueError('這一則被 Google 的內容安全審查擋下來了：送過去的內容裡有它不收的字眼，'
+                                         '再試一次通常也一樣。換一個模型或接口再聊。')
                     raise ValueError(f'{p["name"]} 執行失敗（{self.proc.returncode}），請確認已登入且命令列版本支援非互動模式。')
                 if kind == 'claude':
                     result = json.loads(out)
@@ -352,12 +355,15 @@ class ProviderRunner:
     def _collect(self, stdin: str, trace: Path | None, label: str) -> str:
         """Feed the prompt and read the output as it arrives, so each step is timed. Both pipes
         are drained so neither can stall the child."""
-        proc, started, lines = self.proc, time.monotonic(), []
+        proc, started, lines, errors = self.proc, time.monotonic(), [], []
 
         def read(stream, keep):
             for line in stream:
                 if keep:
                     lines.append((time.monotonic() - started, line))
+                else:
+                    errors.append(line)
+                    del errors[:-STDERR_TAIL]
         readers = [threading.Thread(target=read, args=(proc.stdout, True), daemon=True),
                    threading.Thread(target=read, args=(proc.stderr, False), daemon=True)]
         for reader in readers:
@@ -371,9 +377,11 @@ class ProviderRunner:
         proc.wait()
         for reader in readers:
             reader.join(5)
+        self.stderr_tail = ''.join(errors)
         if trace:
             try:
-                write_trace(trace, label, lines, time.monotonic() - started, proc.returncode, self.cancelled.is_set())
+                write_trace(trace, label, lines, time.monotonic() - started, proc.returncode, self.cancelled.is_set(),
+                            errors)
             except OSError:
                 pass
         return ''.join(line for _, line in lines)
@@ -389,6 +397,12 @@ def claude_login_expired(out: str) -> bool:
     return isinstance(result, str) and bool(re.search(r'authenticat|auth login|/login', result, re.I))
 
 
+def content_filtered(output: str) -> bool:
+    """Whether a failed Antigravity call says Google's content filter refused the prompt. Only the
+    kind of failure is read: the message itself is not shown."""
+    return bool(re.search(r'content safety filters|Prohibited Use policy', output or '', re.I))
+
+
 def safeguards_flagged(error: str) -> str | None:
     """The model whose safety classifier refused a request ('' when the message does not name
     it), or None when the failure is something else."""
@@ -398,8 +412,32 @@ def safeguards_flagged(error: str) -> str | None:
     return f' {named.group(1)} ' if named else ''
 
 
-def write_trace(path: Path, label: str, lines: list, elapsed: float, code, stopped: bool) -> None:
-    """One call's steps with the second each arrived: whether it searched, and where the time went."""
+STDERR_TAIL = 8  # Lines of a failed CLI's own error output kept for the trace.
+
+
+def antigravity_step(event: dict) -> str | None:
+    """One `agy` stream event as a trace line, or None for a piece of a reply still arriving."""
+    kind = event['event']
+    body = event.get(kind) if isinstance(event.get(kind), dict) else {}
+    error = str(body.get('error') or '')[:300]
+    if kind == 'step_update':
+        step, state = body.get('step_type', '?'), body.get('state', '?')
+        if step == 'agent_response' and state == 'ACTIVE' and not error:
+            return None
+        tool = body.get('tool_info') or {}
+        detail = error or (tool and json.dumps(tool.get('parameters') or {}, ensure_ascii=False)) or (
+            body.get('usage') and json.dumps(body['usage'])) or ''
+        return f'{step} {body.get("tool_name") or ""} {state} {detail}'
+    if kind == 'result':
+        return (f'result {body.get("status", "?")} '
+                f'{error or json.dumps(body.get("usage") or {})} {body.get("response") or ""}')
+    return f'{kind} {body.get("model") or body.get("permission_mode") or ""}'
+
+
+def write_trace(path: Path, label: str, lines: list, elapsed: float, code, stopped: bool,
+                errors: list | tuple = ()) -> None:
+    """One call's steps with the second each arrived: whether it searched, where the time went,
+    and, when the CLI failed, the last of what it printed about why."""
     out = [time.strftime('%H:%M:%S', time.localtime(time.time() - elapsed)) + ' ' + label]
     plain = 0
     for at, line in lines:
@@ -410,6 +448,11 @@ def write_trace(path: Path, label: str, lines: list, elapsed: float, code, stopp
         if not isinstance(event, dict):
             plain += len(line)  # A CLI with plain-text output: only how much and when it ended.
             continue
+        if isinstance(event.get('event'), str):
+            step = antigravity_step(event)
+            if step is not None:
+                out.append(f'{at:7.1f}s ' + ' '.join(step.split())[:420])
+            continue
         item = event.get('item') or {}
         what = event.get('type', '?') + (' ' + item['type'] if item.get('type') else '')
         detail = (item.get('query') or (item.get('action') or {}).get('query') or item.get('text')
@@ -419,6 +462,8 @@ def write_trace(path: Path, label: str, lines: list, elapsed: float, code, stopp
         out.append(f'{lines[-1][0]:7.1f}s text ({plain} chars)')
     if not lines:
         out.append('(no output)')
+    if code and not stopped:
+        out += ['         stderr ' + ' '.join(line.split())[:300] for line in errors if line.strip()]
     out.append(f'{elapsed:7.1f}s ' + ('stopped' if stopped else f'exit {code}'))
     with open(path, 'a', encoding='utf-8') as f:
         f.write('\n'.join(out) + '\n\n')
