@@ -76,7 +76,7 @@ class NovelProgress:
 
 STORY_TOOL_SPECS = {
     'list_files': ('列出目前人物的書庫檔案。', {}),
-    'read_file': ('讀取書稿、小說原文或 _profile.md。', {'path': {'type': 'string'}}),
+    'read_file': ('讀取書稿或小說原文。', {'path': {'type': 'string'}}),
     'read_source': ('分塊讀取小說原文；offset 是從 0 起算的字元位置，limit 為 1～2000。'
                     '用 next_offset 續讀到 eof=true，不可省略中間內容。',
                     {'path': {'type': 'string'}, 'offset': {'type': 'integer', 'minimum': 0},
@@ -84,7 +84,7 @@ STORY_TOOL_SPECS = {
     'view_image': ('看小說原文附的圖。path 為 _sources/小說代碼/img/檔名，'
                    '檔名照原文裡「［原文附圖：img/檔名］」寫的。',
                    {'path': {'type': 'string'}}),
-    'write_file': ('寫入 meta.json、parts/NN.txt、glossary.md 或 _profile.md 的完整內容。',
+    'write_file': ('寫入 meta.json、parts/NN.txt 或 glossary.md 的完整內容。',
                    {'path': {'type': 'string'}, 'text': {'type': 'string'}}),
     'edit_file': ('在已存檔的故事段落或 glossary.md 內局部替換原文。old_text 必須完全相符且只出現一次，'
                   '修完請用 check_story 驗稿。',
@@ -138,7 +138,7 @@ class StoryTools:
         if relative.is_absolute() or '..' in relative.parts or not path.is_relative_to(self.folder):
             raise ValueError('禁止存取本人物書庫以外的檔案或對話紀錄。')
         parts = (*relative.parts, *path.relative_to(self.folder).parts)
-        if any(part.startswith('_') and part not in ('_sources', '_profile.md') for part in parts):
+        if any(part.startswith('_') and part != '_sources' for part in parts):
             raise ValueError('禁止存取本人物書庫以外的檔案或對話紀錄。')
         return path
 
@@ -234,7 +234,7 @@ class StoryTools:
         if name == 'list_files':
             return [p.relative_to(self.folder).as_posix() for p in self.folder.rglob('*')
                     if p.is_file() and p.suffix in ('.md', '.txt', '.json')
-                    and not any(part.startswith('_') and part != '_profile.md' for part in p.relative_to(self.folder).parts)
+                    and not any(part.startswith('_') for part in p.relative_to(self.folder).parts)
                     and 'audio' not in p.parts][:1000]
         if name == 'read_file':
             path = self.path(args['path'])
@@ -298,8 +298,8 @@ class StoryTools:
                     raise ValueError('只能刪除續寫請求。')
                 path.unlink(missing_ok=True)
                 return {'ok': True}
-            if rel != '_profile.md' and not re.fullmatch(rf'(?:[\w-]+/meta\.json|{PART_PATH}|{GLOSSARY_PATH})', rel):
-                raise ValueError('只能寫入故事稿、故事資料、術語表或本人物閱讀偏好。')
+            if not re.fullmatch(rf'(?:[\w-]+/meta\.json|{PART_PATH}|{GLOSSARY_PATH})', rel):
+                raise ValueError('只能寫入故事稿、故事資料或術語表。')
             text = args['text']
             if not isinstance(text, str) or len(text) > 256000:
                 raise ValueError('書稿內容過大或格式錯誤。')

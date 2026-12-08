@@ -2,6 +2,7 @@ import { DISCUSS_TEXT, discussionBooks, focusDiscussion } from './discuss'
 import type { DiscussRange } from './discuss'
 import { character, characterPrefix } from './character'
 import { loadWishes, wishButton } from './wishlist'
+import { heldNote } from './held'
 import { canAttachImage, chatImageUrl, chatSendBody, chatThumbnail, isChatImage, pastedChatImage } from './chat-image'
 import type { ChatVision } from './chat-image'
 import { attachMic, cancelMic } from './mic'
@@ -41,6 +42,8 @@ export interface ChatEvent {
   choices?: string[]
   /** 點故事: the books she offers, shown as cards. */
   books?: BookCard[]
+  /** 撞書: said after her offer, about a book on it another character has told; the cards stay. */
+  aside?: boolean
   lines?: SpokenLine[]
   title?: string
   /** On `status`: which of her working animations (search, write, read, record) goes with the line. */
@@ -608,11 +611,16 @@ export class ChatPanel {
           this.hooks.userSaid(e.text ?? '', mode, imageUrl)
         break
       }
-      case 'hinata':
-        this.clearChoices(mode)
+      case 'hinata': {
+        // 撞書: a word about the books she has just offered; the cards and choices under them stay.
+        const aside = !!e.aside && !e.books?.length && !e.choices?.length
+        if (!aside)
+          this.clearChoices(mode)
         this.bubble(mode, 'hinata', e)
-        this.lastChoices[mode] = e.choices ?? []
-        this.lastBooks[mode] = e.books ?? []
+        if (!aside) {
+          this.lastChoices[mode] = e.choices ?? []
+          this.lastBooks[mode] = e.books ?? []
+        }
         if (e.title)
           this.titles[mode] = e.title
         if (live) {
@@ -627,6 +635,7 @@ export class ChatPanel {
           }
         }
         break
+      }
       case 'error':
         this.bubble(mode, 'error', e)
         if (live)
@@ -778,6 +787,7 @@ export class ChatPanel {
     card.append(b, wishButton(book))
     // 原文: the work's own page, to look it over before asking for it. An idea of her own has none.
     if (book.url?.startsWith('https://')) {
+      b.append(heldNote(book.url))
       const a = document.createElement('a')
       a.className = 'card-source'
       a.textContent = '原文'

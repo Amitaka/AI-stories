@@ -484,9 +484,11 @@ class NativeStoryCliTests(unittest.TestCase):
             source.write_text('短い原文。', encoding='utf-8')
             self.assertEqual(tools.execute('read_file', {'path': rel}), '短い原文。')
             # Only source chapters change their read_file result; other reads remain plain text.
-            profile = '好きな物語。' * 500
-            (library / '_profile.md').write_text(profile, encoding='utf-8')
-            self.assertEqual(tools.execute('read_file', {'path': '_profile.md'}), profile)
+            self.assertEqual(tools.execute('read_file', {'path': 'cat/glossary.md'}), GLOSSARY)
+            # The library root holds nothing of her own to read or write.
+            for name, args in (('read_file', {'path': '_profile.md'}), ('write_file', {'path': '_profile.md', 'text': '筆記'})):
+                with self.assertRaises(ValueError):
+                    tools.execute(name, args)
 
 
 class StoryEditRetryTests(unittest.TestCase):

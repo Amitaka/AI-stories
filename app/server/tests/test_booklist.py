@@ -6,7 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from booklist import book_request, booklist
+from booklist import book_request, booklist, held
 from wishlist import Wishlist
 
 
@@ -73,6 +73,23 @@ class BooklistTest(unittest.TestCase):
         self.assertEqual((new['title'], new['summary'], new['meta'], new['holders'], new['wishers']),
                          ('骨纏', '怪談報告', 'カクヨム・連載中・13話', [], [{'id': 'gpt', 'name': 'GPT'}]))
         self.assertEqual(book_request(new), '我想聽《骨纏》 https://kakuyomu.jp/works/456')
+
+    def test_candidate_cards_learn_who_has_told_a_work(self):
+        self.book(2, '20261110-kakuyomu-123', {'title': '沼男', 'kind': 'kakuyomu', 'created': '2026-11-10',
+                                              'source': {'work_id': '123', 'chapters_covered': [1, 12]}},
+                  {'index': 4, 'finished': False}, {'stars': 4, 'text': ''})
+        self.book(0, '20261109-n8715mb', {'title': '辨別方法', 'kind': 'syosetu', 'source': {'ncode': 'N8715MB'}})
+        Wishlist(self.rooms[1]['stories']).add('骨纏', '', '', 'https://kakuyomu.jp/works/456')
+        # The address as she wrote it on the card: an episode page, capitals, no slash at the end.
+        urls = ['https://kakuyomu.jp/works/123/episodes/9', 'https://ncode.syosetu.com/N8715MB',
+                'https://kakuyomu.jp/works/456', 'https://kakuyomu.jp/works/789', '', None]
+        found = held(self.rooms, urls)
+        self.assertEqual(sorted(found), sorted(urls[:3]))
+        self.assertEqual(found[urls[0]], {'holders': [
+            {'id': 'grok', 'name': 'GROK', 'story': '20261110-kakuyomu-123', 'covered': 12, 'heard': 'started', 'stars': 4}],
+            'wishers': []})
+        self.assertEqual([h['id'] for h in found[urls[1]]['holders']], ['claude'])
+        self.assertEqual(found[urls[2]], {'holders': [], 'wishers': [{'id': 'gpt', 'name': 'GPT'}]})
 
     def test_a_missing_or_broken_shelf_is_skipped(self):
         self.book(0, 'broken', {})

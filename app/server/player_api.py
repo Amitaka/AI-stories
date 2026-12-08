@@ -38,7 +38,8 @@ from stats import ListenLog, compute as compute_stats
 from voice_file import VOICE_EXT, VOICE_MEDIA_TYPE, voice_seconds
 from serials import SerialWatch
 from wishlist import Wishlist, wish_request
-from booklist import book_request, booklist
+from booklist import book_request, booklist, held
+from collided import Collided
 from picking import Picking
 from reviews import read_review, review_line, write_review
 from interject import Busy, Interject, MAX_TEXT as MAX_INTERJECTION
@@ -163,6 +164,15 @@ def create_player(cfg: dict, broker, character_lookup=None, character_ids=None):
 
 
     ctx.chat =ChatHub(Path(cfg.get('project_root', ROOT)), cfg, on_voice=register_voice, on_publish=publish_story)
+
+
+    def shelves():
+        """Every character's shelf, as the 共用書單 reads them."""
+        return [{'id': i, 'name': lookup(i).cfg['character_name'], 'stories': lookup(i).cfg['stories_dir']}
+                for i in (character_ids or [cfg['character_id']])]
+
+
+    ctx.chat.shelves = shelves
     ctx.app = FastAPI(title=cfg['character_name'] + ' Stories')
     ctx.reading = ReadingLog(Path(cfg['stories_dir']))
     ctx.wishlist = Wishlist(Path(cfg['stories_dir']))
@@ -487,6 +497,15 @@ def create_player(cfg: dict, broker, character_lookup=None, character_ids=None):
         for row in rows:
             row['request'] = book_request(row)
         return {'me': cfg['character_id'], 'items': rows}
+
+
+    @ctx.app.post('/api/booklist/held')
+    def shared_held(body: dict = Body(...)):
+        """Which of the candidate cards' works somebody has told or put aside; the cards say so."""
+        urls = body.get('urls') if isinstance(body.get('urls'), list) else []
+        ids = character_ids or [cfg['character_id']]
+        rooms = [{'id': i, 'name': lookup(i).cfg['character_name'], 'stories': lookup(i).cfg['stories_dir']} for i in ids]
+        return {'me': cfg['character_id'], 'held': held(rooms, urls[:20])}
 
 
     @ctx.app.get('/api/wishlist')
@@ -874,6 +893,8 @@ def create_player(cfg: dict, broker, character_lookup=None, character_ids=None):
     @ctx.app.delete('/api/reading')
     def clear_reading():
         ctx.reading.clear()
+        # The books she ran into on another shelf go with it: she may offer them as new again.
+        Collided(Path(cfg['stories_dir'])).clear()
         return {'ok': True}
 
     @ctx.app.put('/api/persona')

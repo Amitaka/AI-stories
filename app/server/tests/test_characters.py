@@ -214,6 +214,10 @@ class CharacterTests(unittest.TestCase):
             self.assertEqual(data['me'], ident)
             self.assertEqual([(r['key'], [h['id'] for h in r['holders']], r['request']) for r in data['items']],
                              [('syosetu:n1234ab', ['gpt'], '我想聽《康德醒來》 https://ncode.syosetu.com/n1234ab/')])
+            url = 'https://ncode.syosetu.com/N1234AB/'
+            found = self.client.post(f'/c/{ident}/api/booklist/held', json={'urls': [url, 'https://kakuyomu.jp/works/9']}).json()
+            self.assertEqual((found['me'], list(found['held']), [h['id'] for h in found['held'][url]['holders']]),
+                             (ident, [url], ['gpt']))
 
     def test_deleting_a_book_removes_its_audio_in_every_voice_only_for_that_character(self):
         self.client.get('/c/claude/api/stories/example/audio/0').raise_for_status()
@@ -275,7 +279,8 @@ class CharacterTests(unittest.TestCase):
 
         # Pasted back in: on the shelf again, so no longer listed; taken off again counts twice.
         shelve('20261120-kakuyomu-123')
-        self.assertNotIn('夜班', story._remembered())
+        self.assertNotIn('使用者從書架刪掉的書', story._remembered())
+        self.assertIn('## 你書架上的書', story._remembered())
         self.client.delete('/c/claude/api/stories/20261120-kakuyomu-123').raise_for_status()
         self.assertIn('已經刪過 2 次', story._remembered())
         self.client.delete('/c/claude/api/reading').raise_for_status()
@@ -287,13 +292,40 @@ class CharacterTests(unittest.TestCase):
         import syosetu
         for tool, removed in ((syosetu, ['n0001a']), (kakuyomu, ['123'])):
             with patch.object(tool, 'removed_works', return_value=removed), \
+                    patch.object(tool, 'shelf_works', return_value=['7']), \
                     patch.object(tool, 'search', return_value={'novels': []}) as search:
                 self.assertEqual(tool.main(['search', '--exclude-anime', '--exclude', '9']), 0)
-                self.assertEqual(search.call_args.kwargs['exclude'], ','.join(['9', *removed]))
+                self.assertEqual(search.call_args.kwargs['exclude'], ','.join(['9', *removed, '7']))
                 self.assertEqual(tool.main(['search', '--word', '夜班']), 0)
                 self.assertIsNone(search.call_args.kwargs['exclude'])
         with patch.dict('os.environ', {'AI_CHARACTER': 'nobody'}):
             self.assertEqual(syosetu.removed_works('syosetu'), [])
+            self.assertEqual(kakuyomu.shelf_works('kakuyomu'), [])
+
+    def test_books_on_her_own_shelf_ride_with_story_requests_and_are_not_searched_again(self):
+        sys.path.insert(0, str(PROJECT / 'tools'))
+        import kakuyomu
+        import syosetu
+        stories = self.root / 'characters/claude/stories'
+        for folder, meta in (
+                ('20261207-kakuyomu-123', {'title': '鬼妃秘記', 'kind': 'kakuyomu', 'source': {
+                    'work_id': '123', 'url': 'https://kakuyomu.jp/works/123', 'chapters_covered': [1, 12], 'total_chapters': 37}}),
+                ('20261106-n0001a', {'title': '夜班', 'kind': 'syosetu', 'source': {'url': 'https://ncode.syosetu.com/N0001A/'}}),
+                ('20261101-own', {'title': '滴答人', 'kind': 'original'})):
+            (stories / folder).mkdir(parents=True, exist_ok=True)
+            (stories / folder / 'meta.json').write_text(json.dumps(meta, ensure_ascii=False), encoding='utf-8')
+        note = self.app.state.players['claude'].state.runtime.chat.mode('story')._remembered()
+        self.assertIn('## 你書架上的書', note)
+        self.assertIn('《鬼妃秘記》（stories/20261207-kakuyomu-123，カクヨム https://kakuyomu.jp/works/123）：講到第 12 話，原作共 37 話', note)
+        self.assertIn('《滴答人》（stories/20261101-own，你寫的原創）', note)
+        self.assertLess(note.index('鬼妃秘記'), note.index('夜班'))
+        self.assertNotIn('鬼妃秘記', self.app.state.players['gpt'].state.runtime.chat.mode('story')._remembered())
+        self.assertNotIn('你書架上的書', self.app.state.players['claude'].state.runtime.chat.mode('talk')._remembered())
+        with patch.object(kakuyomu, '__file__', str(self.root / 'tools/kakuyomu.py')), \
+                patch.object(syosetu, '__file__', str(self.root / 'tools/syosetu.py')), \
+                patch.dict('os.environ', {'AI_CHARACTER': 'claude'}):
+            self.assertEqual(kakuyomu.shelf_works('kakuyomu'), ['123'])
+            self.assertEqual(syosetu.shelf_works('syosetu'), ['n0001a'])
 
     def test_book_is_not_deleted_while_its_writer_is_busy(self):
         chat = self.app.state.players['claude'].state.runtime.chat

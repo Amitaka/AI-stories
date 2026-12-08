@@ -22,13 +22,16 @@ from typing import TYPE_CHECKING, Callable
 
 from greetings import (DEFAULT_GREETINGS, TALK_CHOICES, day_part, load_greetings, now_note,
                        story_greeting, talk_greeting)
-from reply_format import BOOKS, CHOICES, CJK, HAN, KANA, TAG, TITLE, _spoken, book_choice, drop_work_notes, parse_reply, split_layout, swapped_layout
+from reply_format import BOOKS, CHOICES, CJK, HAN, KANA, TAG, TITLE, _spoken, book_choice, drop_work_notes, parse_reply, split_layout, swapped_layout, work_url
 from provider_runner import ProviderRunner, Cancelled, child_env, safeguards_flagged
 from story_cli import StorySessionUnavailable, run_story_cli
 from story_tools import ANTIGRAVITY_NOVEL_GUIDANCE, CHUNKED_SOURCE_PROVIDERS, StoryTools, STORY_EDIT_GUIDANCE, STORY_TOOL_GUIDANCE
 from storage import atomic_write
 import chat_images
-from reading import ReadingLog, removed_note, shelf_keys
+from booklist import asked_note, collision_note, collisions
+from collided import Collided, collided_note
+import persona
+from reading import ReadingLog, removed_note, shelf_keys, shelf_note
 from wishlist import Wishlist, wish_memory, wish_note
 from discussed import Discussed
 from picking import picking_note
@@ -161,6 +164,13 @@ SPECS = {
 
 
 class CharacterChat:
+    # 撞書: the works the turn now running tells her about; None in any other turn.
+    _aside: list[str] | None = None
+    # The listener stopped the turn: nothing more is said after it.
+    _stopped = False
+    # 點故事: what the listener asked in the turn now running; '' in any other turn.
+    _asking = ''
+
     def __init__(self, hub: ChatHub, root: Path, config: dict, spec: ModeSpec):
         self.hub = hub
         self.root = root
@@ -571,10 +581,78 @@ class CharacterChat:
         self._length = story_length(length) if self.spec.name == 'story' else None
         self._push({'type': 'user', 'text': text, **({'image': image} if image else {})})
         self._push({'type': 'busy', 'value': True})
-        threading.Thread(target=self._run, args=(text,), daemon=True).start()
+        threading.Thread(target=self._turn, args=(text,), daemon=True).start()
         return {'ok': True}
 
+    def _turn(self, text: str):
+        """One request, and in 點故事 a word to her afterwards when she offered a book another
+        character has told already (撞書): she answers that in a line or two."""
+        first = self.hub.next
+        self._stopped = False
+        self._asking = text if self.spec.name == 'story' else ''
+        try:
+            self._run(text)
+        finally:
+            self._asking = ''
+        if self.spec.name != 'story' or self._stopped:
+            return
+        try:
+            note, keys = self._collision(first)
+        except Exception:
+            log.exception('could not look for books told elsewhere')
+            return
+        if not note or self._begin():
+            return
+        self._aside = keys
+        self._push({'type': 'busy', 'value': True})
+        try:
+            self._run(note)
+        finally:
+            self._aside = None
+
+    def _collision(self, first: int) -> tuple[str, list[str]]:
+        """What to tell her about the books offered since event `first`, and which works those are;
+        ('', []) when none of them is on another shelf or she has heard of each before."""
+        offered = [b for e in self.log if e['type'] == 'hinata' and e.get('id', 0) >= first for b in e.get('books') or []]
+        if not offered:
+            return '', []
+        kept = Collided(self._stories_dir())
+        told = {key for e in self.log for key in e.get('collided') or []} | kept.keys()
+        found = collisions(self.hub.shelves(), self.hub.character_id, offered, told)
+        if not found:
+            return '', []
+        # From now on the list rides with her requests, in this conversation and the next.
+        kept.add(found)
+        return collision_note(found, self._known(found)), [book['key'] for book in found]
+
+    def _known(self, found: list[dict]) -> str:
+        """Her relations.md on the characters who told these books, and on nobody else."""
+        if not self.cfg.get('persona_path'):
+            return ''
+        cards = Path(self.cfg['persona_path']).with_name('relations.md')
+        who = dict.fromkeys(h['id'] for book in found for h in book['holders'])
+        return '\n'.join('### ' + persona._GAG.sub('', section).strip() + '\n'
+                         for section in (persona.relation(cards, ident) for ident in who) if section).strip()
+
+    def _asked_elsewhere(self) -> str:
+        """The listener asks for a book another character has told (a link, 共用書單's 請她講這本,
+        or a card she offered): who told it rides with this one message, so she can say a word
+        about it before she starts."""
+        text = self._asking
+        if not text:
+            return ''
+        try:
+            asked = [{'title': '', 'url': url}] if (url := work_url(text)) else [
+                b for e in self.log if e['type'] == 'hinata' for b in e.get('books') or []
+                if b.get('url') and f'《{b["title"]}》' in text][-1:]
+            found = collisions(self.hub.shelves(), self.hub.character_id, asked) if asked else []
+            return asked_note(found, self._known(found))
+        except Exception:
+            log.exception('could not look up who told the book asked for')
+            return ''
+
     def stop(self):
+        self._stopped = True
         if self._runner:
             self._runner.stop()
         proc = self._proc
@@ -783,8 +861,10 @@ class CharacterChat:
         if self.spec.name == 'story':
             stories = Path(self.cfg.get('stories_dir', self.root / 'stories'))
             return (about_user(stories) + picking_note(stories) + telling_note(stories)
+                    + shelf_note(stories)
                     + removed_note(ReadingLog(stories).removed(shelf_keys(stories)))
-                    + wish_note(Wishlist(stories).items()))
+                    + wish_note(Wishlist(stories).items())
+                    + collided_note(Collided(stories).items()))
         if self.spec.name != 'talk':
             return ''
         return (memory_injection(self.memory.read()) + self._discussed_injection()
@@ -808,7 +888,7 @@ class CharacterChat:
         if (latest, ended) != (self.talk_seen, self.discuss_seen):
             self.talk_seen, self.discuss_seen = latest, ended
             self._save_state()
-        return out
+        return out + self._asked_elsewhere()
 
     def _prompt(self, text: str) -> str:
         now = self._now()
@@ -1094,7 +1174,7 @@ class CharacterChat:
                 remember(None)
                 run_story_cli(runner, tools, system, self._prompt(text), env, workspace, log_path, None, remember, say)
         self._record_generation(runner.metadata)
-        if not chunked_source:
+        if not chunked_source or self._aside:
             return
         # A successful transport can still end after a promise, fetch or unfinished draft.
         request = text
@@ -1265,6 +1345,9 @@ class CharacterChat:
             self._save_state()
         if not event['text'] and not event['choices'] and not event.get('books'):
             return
+        if self._aside:
+            # A word about the books already on the cards: the cards stay, and she is not told twice.
+            event.update(aside=True, collided=self._aside)
         if event.get('lines'):
             self.hub.on_voice(event['lines'], True)
         self._push(event)

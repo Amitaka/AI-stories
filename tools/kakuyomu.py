@@ -463,6 +463,35 @@ def removed_works(site: str) -> list[str]:
             if isinstance(key, str) and re.fullmatch(re.escape(site) + r':[0-9]+', key)]
 
 
+def shelf_works(site: str) -> list[str]:
+    """Works the active character already has a book of on her own shelf."""
+    ident = os.environ.get('AI_CHARACTER')
+    if ident not in {'claude', 'deepseek', 'gemini', 'gpt', 'grok'}:
+        return []
+    stories = Path(__file__).resolve().parents[1] / 'characters' / ident / 'stories'
+    codes = []
+    try:
+        folders = sorted(stories.iterdir())
+    except OSError:
+        return []
+    for folder in folders:
+        if folder.name.startswith('_'):
+            continue
+        try:
+            meta = json.loads((folder / 'meta.json').read_text(encoding='utf-8'))
+            source = meta.get('source') if meta.get('kind') == site else None
+        except (OSError, ValueError, UnicodeError, AttributeError):
+            continue
+        if not isinstance(source, dict):
+            continue
+        code = str(source.get('work_id') or '').strip()
+        if not code and (found := re.search(r'kakuyomu\.jp/works/(\d+)', str(source.get('url') or ''))):
+            code = found[1]
+        if re.fullmatch(r'[0-9]+', code):
+            codes.append(code)
+    return codes
+
+
 def main(argv: list[str] | None = None) -> int:
     sys.stdout.reconfigure(encoding='utf-8')
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
@@ -491,9 +520,11 @@ def main(argv: list[str] | None = None) -> int:
             result = [{'code': code, 'ja': names[0], 'zh': names[1]} for code, names in GENRES.items()]
         elif command == 'search':
             if args['exclude_anime']:
-                # A recommendation search: leave out what the listener deleted. A search for
-                # a work he named (no --exclude-anime) still finds it.
-                args['exclude'] = ','.join(filter(None, [args['exclude'], *removed_works('kakuyomu')]))
+                # A recommendation search: leave out what the listener deleted and what is
+                # already on her shelf. A search for a work he named (no --exclude-anime)
+                # still finds it.
+                args['exclude'] = ','.join(filter(None, [
+                    args['exclude'], *removed_works('kakuyomu'), *shelf_works('kakuyomu')]))
             result = search(**args)['novels']
         elif command == 'info':
             result = info(**args)

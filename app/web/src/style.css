@@ -1191,6 +1191,13 @@ body.entering #top, body.entering #box, body.entering #controls { transition: op
 .card-source:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .book-card .title { font-size: 15px; font-weight: 500; line-height: 1.45; }
 .book-card .hook { font-size: 13px; line-height: 1.55; color: var(--muted); }
+/* 誰講過: who has told this work already, from the 共用書單. */
+.book-card .held { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 3px; }
+.book-card .held[hidden] { display: none; }
+.book-card .held i {
+  padding: 1px 8px; border-radius: 999px; font-size: 11px; line-height: 1.6; font-style: normal;
+  border: 1px solid rgba(157, 187, 233, 0.45); background: rgba(157, 187, 233, 0.12); color: #c5d6f2;
+}
 .choices.books { display: grid; grid-template-columns: minmax(0, 1fr); width: 95%; }
 .choices.books .book-card .open { padding: 8px 40px 8px 12px; }
 .choices.books .title { font-size: 14px; }

@@ -333,7 +333,7 @@ class ProviderAPITests(unittest.TestCase):
                         tools.execute('read_source', {'path': '_sources/n8715mb/ch_001.txt', 'offset': 0, 'limit': 2000})
                     elif action == 'missing':
                         with self.assertRaises(ValueError):
-                            tools.execute('read_file', {'path': '_profile.md'})
+                            tools.execute('read_file', {'path': 'nowhere/meta.json'})
                     elif action in ('draft', 'publish'):
                         tools.execute('write_file', {'path': 'novel/meta.json', 'text': json.dumps({
                             'title': '小貓', 'kind': 'syosetu', 'summary': '測試', 'category': '奇幻',

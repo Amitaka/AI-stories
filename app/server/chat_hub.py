@@ -31,6 +31,8 @@ class ChatHub:
         self.claude = chat.find_claude(config.get('claude_path'))
         self.providers = config.get('provider_settings') or ProviderSettings(root, config)
         self.character_id = config.get('character_id', 'claude')
+        # Every character's shelf ({'id', 'name', 'stories'}), for 撞書; the player fills it in.
+        self.shelves: Callable[[], list[dict]] = lambda: []
         self.modes = {name: CharacterChat(self, root, config, SPECS[name]) for name in MODES if name not in ('discuss', 'trpg')}
         self.modes['discuss'] = DiscussMode(self, root, config)
         self.modes['trpg'] = TrpgChat(self, root, config)

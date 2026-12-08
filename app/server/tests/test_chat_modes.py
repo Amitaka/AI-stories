@@ -330,7 +330,7 @@ class TimeOfDayTests(unittest.TestCase):
         cursor = hub.poll(0)['cursor']
         story._tool('Write', {'file_path': 'stories/20261105-x/parts/03.txt'})
         story._tool('Bash', {'command': 'tools/ai-story syosetu search 島'})
-        story._tool('Read', {'file_path': 'stories/_profile.md'})
+        story._tool('Read', {'file_path': 'stories/20261105-x/glossary.md'})
         status = [e['text'] for e in hub.poll(cursor, timeout=0)['events'] if e['type'] == 'status']
         # Missing keys fall back to the generic line, with the character's name.
         self.assertEqual(status, ['第 3 段，寫著呢。', '撈小說中。', '阿魚在翻資料…'])
