@@ -852,6 +852,20 @@ def create_player(cfg: dict, broker, character_lookup=None, character_ids=None):
 
     ctx.seed_listening_soon = seed_listening_soon
 
+    @ctx.app.post('/api/audio/underrun')
+    def audio_underrun(body: dict = Body(...)):
+        """The player's sound output ran dry for a moment (heard as a pop): written to the log so a
+        report of pops can be matched against what the browser measured."""
+        def number(key):
+            value = body.get(key)
+            return round(float(value), 2) if type(value) in (int, float) else None
+        logging.getLogger('audio').info(
+            'output underrun: %s time(s), %s ms; %s s after a voice line started; window %s, %s; latency %s ms',
+            number('events'), number('ms'), number('since_voice'),
+            'focused' if body.get('focused') is True else 'not focused',
+            'visible' if body.get('visible') is True else 'hidden', number('latency_ms'))
+        return {'ok': True}
+
     @ctx.app.post('/api/stats/heard')
     def stats_heard(body: dict = Body(...)):
         """The player heard a recording to its end: a line of a book ({story_id, index}) or one of

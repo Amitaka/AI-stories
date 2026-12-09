@@ -2,6 +2,10 @@ import type { MusicMode } from './music'
 import { MusicPlayer } from './music'
 import { NO_AMBIENT } from './ambient'
 
+/** Where the output limiter starts holding the mix back, and how hard. */
+const LIMIT_DB = -1.5
+const LIMIT_RATIO = 20
+
 /** Voice, lofi music and a recorded ambient bed, mixed in one AudioContext. */
 export class AudioMix {
   readonly ctx = new AudioContext()
@@ -31,11 +35,23 @@ export class AudioMix {
     this.analyser.fftSize = 1024
     this.samples = new Float32Array(this.analyser.fftSize)
     this.output = ctx.createGain()
-    this.output.connect(ctx.destination)
+    // Voice lines peak near full scale, so a line over a loud bar of music sums past it and the
+    // device clips the peak into a crackle, on a different line each time. Hold the sum under it.
+    const limiter = ctx.createDynamicsCompressor()
+    limiter.threshold.value = LIMIT_DB
+    limiter.knee.value = 0
+    limiter.ratio.value = LIMIT_RATIO
+    limiter.attack.value = 0.002
+    limiter.release.value = 0.12
+    // The node turns everything up by a fixed make-up gain; take it back so levels under the
+    // threshold play as they are.
+    const trim = ctx.createGain()
+    trim.gain.value = 10 ** (0.6 * LIMIT_DB * (1 - 1 / LIMIT_RATIO) / 20)
+    this.output.connect(limiter).connect(trim).connect(ctx.destination)
     this.voiceGain = ctx.createGain()
-    ctx.createMediaElementSource(this.voice).connect(this.analyser).connect(this.voiceGain).connect(this.output)
-    ctx.createMediaElementSource(this.replay).connect(this.analyser)
-    ctx.createMediaElementSource(this.talk).connect(this.analyser)
+    softEdges(ctx, this.voice).connect(this.analyser).connect(this.voiceGain).connect(this.output)
+    softEdges(ctx, this.replay).connect(this.analyser)
+    softEdges(ctx, this.talk).connect(this.analyser)
 
     this.musicBus = ctx.createGain()
     this.duck = ctx.createGain()
@@ -51,6 +67,40 @@ export class AudioMix {
 
     for (const g of [this.voiceGain, this.sfx, this.musicBus, this.ambientGain])
       g.gain.value = 0
+    this.watchOutput()
+  }
+
+  /**
+   * A pop that is in no recording is the sound device running dry for a few milliseconds: the
+   * browser counts those. Report each one to the server log with what the player was doing.
+   */
+  private watchOutput() {
+    type Stats = { underrunEvents: number, underrunDuration: number, averageLatency: number }
+    const stats = () => (this.ctx as AudioContext & { playbackStats?: Stats }).playbackStats
+    if (!stats())
+      return
+    let voiceStarted = 0
+    for (const el of [this.voice, this.replay, this.talk])
+      el.addEventListener('playing', () => { voiceStarted = performance.now() })
+    let seen = { events: stats()!.underrunEvents, seconds: stats()!.underrunDuration }
+    setInterval(() => {
+      const now = stats()!
+      if (now.underrunEvents > seen.events) {
+        void fetch('/api/audio/underrun', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            events: now.underrunEvents - seen.events,
+            ms: (now.underrunDuration - seen.seconds) * 1000,
+            since_voice: voiceStarted ? (performance.now() - voiceStarted) / 1000 : null,
+            focused: document.hasFocus(),
+            visible: document.visibilityState === 'visible',
+            latency_ms: now.averageLatency * 1000,
+          }),
+        }).catch(() => {})
+      }
+      seen = { events: now.underrunEvents, seconds: now.underrunDuration }
+    }, 1000)
   }
 
   /**
@@ -149,6 +199,84 @@ export class AudioMix {
     this.level += (target - this.level) * (target > this.level ? 0.6 : 0.3)
     return this.level
   }
+}
+
+/**
+ * A line paused in the middle of a word is cut at whatever height the waveform is at, and picked
+ * up again from that height: a click on the way out, and a pop just before she goes on. Fade the
+ * element over a few milliseconds instead: `pause()` fades and stops 15 ms later, `play()` from
+ * the middle of a line stays silent until the sound is moving and then fades in. A line started
+ * from its beginning plays as it is. Callers keep using the element as before.
+ */
+function softEdges(ctx: AudioContext, el: HTMLAudioElement): AudioNode {
+  const gain = ctx.createGain()
+  ctx.createMediaElementSource(el).connect(gain)
+  const pause = el.pause.bind(el)
+  const play = el.play.bind(el)
+  const src = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src')!
+  let stopping = 0
+  let waiting = 0
+  const fade = (to: number, seconds: number) => {
+    const t = ctx.currentTime
+    gain.gain.cancelScheduledValues(t)
+    gain.gain.setTargetAtTime(to, t, seconds)
+  }
+  const stopNow = () => {
+    if (stopping) {
+      clearTimeout(stopping)
+      stopping = 0
+      pause()
+    }
+  }
+  el.pause = () => {
+    clearTimeout(waiting)
+    if (stopping)
+      return
+    if (el.paused || el.ended) {
+      pause()
+      return
+    }
+    fade(0, 0.003)
+    stopping = window.setTimeout(() => { stopping = 0; pause() }, 15)
+  }
+  el.play = () => {
+    if (stopping) {
+      // Paused and resumed within the fade: it never stopped, so bring it back up.
+      clearTimeout(stopping)
+      stopping = 0
+      fade(1, 0.003)
+      return Promise.resolve()
+    }
+    if (!el.paused)
+      return play()
+    clearTimeout(waiting)
+    const from = el.currentTime
+    const t = ctx.currentTime
+    gain.gain.cancelScheduledValues(t)
+    if (from > 0 && !el.ended) {
+      gain.gain.setValueAtTime(0, t)
+      const began = performance.now()
+      // Timers, not animation frames: a hidden window still has to get its voice back.
+      const tick = () => {
+        if (el.currentTime > from || performance.now() - began > 400)
+          fade(1, 0.008)
+        else
+          waiting = window.setTimeout(tick, 4)
+      }
+      waiting = window.setTimeout(tick, 4)
+    }
+    else {
+      gain.gain.setValueAtTime(1, t)
+    }
+    return play()
+  }
+  // A new line arriving inside the fade must not be the one the delayed pause stops.
+  Object.defineProperty(el, 'src', {
+    configurable: true,
+    get: () => src.get!.call(el),
+    set: (value: string) => { stopNow(); src.set!.call(el, value) },
+  })
+  return gain
 }
 
 /**
