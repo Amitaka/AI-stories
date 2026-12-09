@@ -4,10 +4,11 @@
 
 ![播放器畫面](docs/images/player.jpg)
 
-示範影片（點圖到 YouTube 觀看）：
+影片（點圖到 YouTube 觀看）：
 
-[![示範影片 1](https://img.youtube.com/vi/-jB1ZbvfKsE/hqdefault.jpg)](https://youtu.be/-jB1ZbvfKsE)
-[![示範影片 2](https://img.youtube.com/vi/OyaHSx-UGnU/hqdefault.jpg)](https://youtu.be/OyaHSx-UGnU)
+| 功能介紹 | PV |
+| :---: | :---: |
+| [![功能介紹影片](https://img.youtube.com/vi/-jB1ZbvfKsE/hqdefault.jpg)](https://youtu.be/-jB1ZbvfKsE) | [![PV](https://img.youtube.com/vi/OyaHSx-UGnU/hqdefault.jpg)](https://youtu.be/OyaHSx-UGnU) |
 
 五位人物的陪伴說書播放器：Claude、DeepSeek、Gemini、GPT、Grok。她們用日文朗讀、配中文字幕，為你說原創故事或改編なろう／カクヨム的小說，也能閒聊、單人跑團、一起聽故事和聊讀後感，還能陪你一段一段改你自己寫的稿子，兩位或三位人物還能自己跑團給你聽，或由主人主持、你和客人一起玩三人跑團。劇本照原定探索者人數主持。
 
