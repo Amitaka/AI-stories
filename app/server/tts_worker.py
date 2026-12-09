@@ -47,6 +47,21 @@ EXCLAIM_RUN = re.compile(r'[！!？?]*[！!][！!？?]*')
 EXCLAIM_SPEAKER_KV_SCALE = 1.5
 # Model output can exceed full scale; the 16-bit WAV it is encoded from would hard-clip it into crackles.
 PEAK_LIMIT = 0.95
+# A voice speaks its ordinary lines within about 1 dB of each other, at a level of its own that
+# does not follow how loud its reference clips are. A scream written as drawn-out vowels comes
+# out about 3 dB under that, like stepping back from the microphone, and a shout can now and then
+# come out far over it. The usual level is measured once per voice from a few takes of a plain
+# sentence; a line quieter than it by more than LEVEL_BELOW is raised to it, one louder by more
+# than LEVEL_ABOVE is lowered to that margin.
+# (Sending such screams with "！" instead was measured on the Claude voice: the level came back
+# but swung between takes by 10 dB and the voice broke up, so the text is left as written.)
+LEVEL_BELOW = 1.5
+LEVEL_ABOVE = 3.0
+LEVEL_TEXT = '今日は静かな朝でした。窓の外では、小鳥が鳴いています。'
+LEVEL_TAKES = 3
+LEVEL_FRAME_SECONDS = 0.05
+# A line whose peak would cost it more than LEVEL_BELOW is limited around the peak only.
+PEAK_SQUEEZE_SECONDS = 0.005
 # Idle VRAM the allocator may keep between lines before it is handed back to the driver.
 IDLE_VRAM_LIMIT = 2 * 2**30
 
@@ -63,6 +78,66 @@ def limit_peak(audio):
     """Scale a waveform down so its peak stays at PEAK_LIMIT (works on tensors and arrays)."""
     peak = float(abs(audio).max())
     return audio * (PEAK_LIMIT / peak) if peak > PEAK_LIMIT else audio
+
+
+def speech_level(audio, rate: int) -> float:
+    """Loudness of the spoken part of a waveform in dB: the RMS over its 50 ms frames, leaving out
+    the frames more than 20 dB under the loudest one (pauses, breaths, the tail)."""
+    import numpy as np
+    samples = audio.detach().cpu().float().numpy() if hasattr(audio, 'detach') else np.asarray(audio)
+    samples = samples.astype(np.float32).reshape(-1)
+    size = max(1, int(rate * LEVEL_FRAME_SECONDS))
+    frames = samples[:len(samples) // size * size].reshape(-1, size)
+    if not len(frames):
+        return float('-inf')
+    power = (frames ** 2).mean(axis=1)
+    spoken = power[power > power.max() * 0.01]
+    return float(10 * np.log10(spoken.mean())) if len(spoken) and spoken.mean() > 0 else float('-inf')
+
+
+def level_gain(level: float, reference: float) -> float:
+    """The factor that brings a line back beside the others of its voice; 1.0 when it is already there."""
+    if level == float('-inf') or reference == float('-inf'):
+        return 1.0
+    if level < reference - LEVEL_BELOW:
+        return 10 ** ((reference - level) / 20)
+    if level > reference + LEVEL_ABOVE:
+        return 10 ** ((reference + LEVEL_ABOVE - level) / 20)
+    return 1.0
+
+
+def match_level(audio, rate: int, reference: float):
+    """Scale a line whose loudness strayed from its voice's usual level (tensors and arrays)."""
+    gain = level_gain(speech_level(audio, rate), reference)
+    return audio if gain == 1.0 else audio * gain
+
+
+def squeeze_peaks(audio, rate: int):
+    """Hold a waveform under PEAK_LIMIT by turning down only the few milliseconds around each
+    peak, so one spike does not cost the whole line its loudness (tensors and arrays)."""
+    import numpy as np
+    from scipy.ndimage import minimum_filter1d, uniform_filter1d
+    tensor = hasattr(audio, 'detach')
+    samples = (audio.detach().cpu().float().numpy() if tensor else np.asarray(audio)).astype(np.float32)
+    flat = samples.reshape(-1)
+    size = 2 * max(1, int(rate * PEAK_SQUEEZE_SECONDS)) + 1
+    need = np.minimum(1.0, PEAK_LIMIT / np.maximum(np.abs(flat), 1e-9))
+    gain = uniform_filter1d(minimum_filter1d(need, size, mode='nearest'), size, mode='nearest')
+    out = (flat * np.minimum(gain, need)).astype(np.float32).reshape(samples.shape)
+    if not tensor:
+        return out
+    import torch
+    return torch.from_numpy(out)
+
+
+def finish(audio, rate: int, usual: float):
+    """A synthesised line as it is stored: beside its voice's usual level and under PEAK_LIMIT.
+    Scaling the whole line for its peak is kept while that leaves it loud enough."""
+    levelled = match_level(audio, rate, usual)
+    limited = limit_peak(levelled)
+    if limited is levelled or speech_level(limited, rate) >= usual - LEVEL_BELOW:
+        return limited
+    return squeeze_peaks(levelled, rate)
 
 
 def reply(tag: str, data: dict | None = None):
@@ -114,6 +189,27 @@ def main():
         print(f'Using all {len(references)} reference clips ({reference_seconds:.2f}s):', file=sys.stderr)
         for path in references:
             print(f'  {path}', file=sys.stderr)
+    levels: dict[tuple, float] = {}
+
+    def usual_level(paths) -> float:
+        """How loud this voice speaks a plain sentence, measured the first time the voice is used."""
+        key = tuple(str(p) for p in paths)
+        if key not in levels:
+            caption = EMOTION_CAPTIONS['neutral'] if options['emotion_voice'] else None
+            takes = []
+            with redirect_stdout(sys.stderr):
+                for _ in range(LEVEL_TAKES):
+                    take = tts.synthesize(SamplingRequest(
+                        text=LEVEL_TEXT, caption=caption, ref_wavs=list(key),
+                        num_steps=options['tts_steps'], duration_scale=options['duration_scale'],
+                    ), log_fn=lambda message: None)
+                    takes.append(speech_level(take.audio, take.sample_rate))
+            levels[key] = float(np.median(takes))
+            print(f'[worker] usual level {levels[key]:.1f} dB for {key[0]}', file=sys.stderr)
+        return levels[key]
+
+    if references:
+        usual_level(references)
     reply('READY', {'references': len(references), 'reference_seconds': reference_seconds})
 
     def release():
@@ -149,13 +245,14 @@ def main():
             caption = (EMOTION_CAPTIONS.get(job.get('emotion', ''), EMOTION_CAPTIONS['neutral'])
                        if options['emotion_voice'] else None)
             text, extra = spoken_request(job['text'])
+            level = usual_level(job_references)
             with redirect_stdout(sys.stderr):
                 result = tts.synthesize(SamplingRequest(
                     text=text, caption=caption,
                     ref_wavs=[str(p) for p in job_references],
                     num_steps=options['tts_steps'], duration_scale=options['duration_scale'], **extra,
                 ), log_fn=lambda message: print(message, file=sys.stderr))
-                save_wav(tmp, limit_peak(result.audio), result.sample_rate)
+                save_wav(tmp, finish(result.audio, result.sample_rate, level), result.sample_rate)
             samples, rate = sf.read(str(tmp), dtype='float32')
             if not samples.size or not np.isfinite(samples).all() or not np.any(samples):
                 raise ValueError('Irodori produced empty, non-finite or silent audio')

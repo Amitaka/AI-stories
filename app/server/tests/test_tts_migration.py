@@ -14,7 +14,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from fastapi.testclient import TestClient
 from story import Library, audio_folder, audio_path, count_ready, load_story
 from tts_config import audio_profile, reference_files
-from tts_worker import EMOTION_CAPTIONS, PEAK_LIMIT, limit_peak, spoken_request
+from tts_worker import (EMOTION_CAPTIONS, LEVEL_ABOVE, PEAK_LIMIT, finish, limit_peak, match_level,
+                        speech_level, spoken_request)
 from story import EMOTIONS
 
 
@@ -75,6 +76,42 @@ class ReferenceTests(unittest.TestCase):
         self.assertAlmostEqual(float(limited[0] / limited[2]), 0.25, places=6)
         quiet = np.array([0.1, -0.5], dtype=np.float32)
         self.assertIs(limit_peak(quiet), quiet)
+
+    def test_lines_that_stray_from_the_voice_level_are_brought_back(self):
+        import numpy as np
+        rate = 48000
+        tone = np.sin(np.arange(rate) * 2 * np.pi * 220 / rate).astype(np.float32)
+        spoken = np.concatenate([tone * 0.2, np.zeros(rate, dtype=np.float32)])
+        reference = speech_level(spoken, rate)
+        self.assertAlmostEqual(reference, speech_level(tone * 0.2, rate), places=3)   # pauses are not counted
+        self.assertIs(match_level(spoken, rate, reference), spoken)
+        near = spoken * 10 ** (-0.9 / 20)
+        self.assertIs(match_level(near, rate, reference), near)
+        quiet = spoken * 10 ** (-3 / 20)
+        self.assertAlmostEqual(speech_level(match_level(quiet, rate, reference), rate), reference, places=3)
+        loud = spoken * 10 ** (7 / 20)
+        self.assertAlmostEqual(speech_level(match_level(loud, rate, reference), rate),
+                               reference + LEVEL_ABOVE, places=3)
+        silent = np.zeros(rate, dtype=np.float32)
+        self.assertIs(match_level(silent, rate, reference), silent)
+
+    def test_a_spike_is_squeezed_instead_of_quieting_the_whole_line(self):
+        import numpy as np
+        rate = 48000
+        tone = (np.sin(np.arange(rate) * 2 * np.pi * 220 / rate) * 0.3).astype(np.float32)
+        usual = speech_level(tone, rate)
+        self.assertIs(finish(tone, rate, usual), tone)
+        mild = tone.copy()
+        mild[1000] = 1.0                      # scaling for this peak costs under LEVEL_BELOW
+        stored = finish(mild, rate, usual)
+        self.assertAlmostEqual(float(abs(stored).max()), PEAK_LIMIT, places=6)
+        self.assertAlmostEqual(float(stored[5000] / mild[5000]), PEAK_LIMIT, places=5)
+        spiky = tone * 10 ** (-3 / 20)        # a quiet take with one spike far over full scale
+        spiky[24000] = 3.0
+        stored = finish(spiky, rate, usual)
+        self.assertLessEqual(float(abs(stored).max()), PEAK_LIMIT + 1e-6)
+        self.assertAlmostEqual(speech_level(stored, rate), usual, delta=0.3)
+        self.assertAlmostEqual(float(stored[5000] / tone[5000]), 1.0, delta=0.05)
 
 
 class PlayerMigrationTests(unittest.TestCase):
