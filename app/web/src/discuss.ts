@@ -8,18 +8,19 @@ export const DISCUSS_TEXT = {
   notesFailure: '讀後筆記讀取或儲存失敗，等一下再試試。', limit: '最多 1500 字',
   busy: '她還在翻書準備，等一下就好。',
   unsaved: '讀後筆記還沒儲存，確定要關閉嗎？',
-  range: '她手上的原文', rangeTip: '這本書太長，她一次只拿得住一部分原文。選一集，她就翻回那一集再聊。',
+  range: '她手上的原文', rangeTip: '她手上只拿著一部分原文。選一集，她就翻回那一集再聊。',
   recent: '最近聽的段落',
 }
 
 /** One heard 集 and how much of its script she holds: all of it, some parts, or only a digest. */
 export interface DiscussEpisode { episode: number, first: number, last: number, text: 'full' | 'part' | 'none' }
 /** `limited`: the heard script exceeds what she can hold, so the 集 she turns back to matters. */
-export interface DiscussRange { story_id: string, limited: boolean, focus: number | null, episodes: DiscussEpisode[] }
+export type DiscussScope = 'full' | 'episode' | 'overview'
+export interface DiscussRange { story_id: string, scope: DiscussScope, limited: boolean, focus: number | null, episodes: DiscussEpisode[] }
 
-export async function focusDiscussion(story_id: string, episode: number | null): Promise<DiscussRange> {
+export async function focusDiscussion(story_id: string, episode: number | null, scope?: DiscussScope): Promise<DiscussRange> {
   const r = await fetch('/api/discuss/focus', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ story_id, episode }),
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ story_id, episode, scope }),
   })
   const data = await r.json()
   if (!r.ok || !data.ok) throw new Error(data.reason === 'busy' ? DISCUSS_TEXT.busy : DISCUSS_TEXT.failure)

@@ -261,10 +261,17 @@ class CharacterChat:
     def image_path(self, image_id) -> Path | None:
         return chat_images.find(self.dir / 'images', image_id)
 
+    def _context_log(self):
+        """Omit unanswered errors even for histories saved before turn tracking."""
+        if self.spec.name not in ('talk', 'discuss'):
+            return self.log
+        return [e for i, e in enumerate(self.log)
+                if not (e['type'] == 'user' and i + 1 < len(self.log) and self.log[i + 1]['type'] == 'error')]
+
     def _shown(self, reach: int = 1) -> tuple[Path | None, bool]:
         # The picture to hand over with this reply, and whether the message being answered brought it.
         # `reach`: how many saved messages back to look (a transport with a session only needs the last).
-        turns = [e for e in self.log if e['type'] in ('user', 'hinata')]
+        turns = [e for e in self._context_log() if e['type'] in ('user', 'hinata')]
         for back, event in enumerate(reversed(turns[-reach:])):
             path = self.image_path(event.get('image')) if event['type'] == 'user' else None
             if path:
@@ -381,6 +388,10 @@ class CharacterChat:
             if self.spec.name == 'story' and event['type'] == 'library' and event.get('story') != self.book:
                 self.book = event['story']
                 self._save_state()
+            if (event['type'] == 'error' and self.spec.name in ('talk', 'discuss')
+                    and self.log and self.log[-1]['type'] == 'user' and self.session_id):
+                self.session_id = None
+                self._save_state()
             if event['type'] in PERSISTED:
                 self.log.append(event)
                 del self.log[:-HISTORY_LIMIT]
@@ -431,7 +442,7 @@ class CharacterChat:
             if self.busy or self._resetting or self._memory_pending:
                 return
             _, _, through, attempted = self.memory.snapshot()
-            new = [e for e in self.log if e.get('memory_event', 0) > max(through, attempted)]
+            new = [e for e in self._context_log() if e.get('memory_event', 0) > max(through, attempted)]
             if len(new) < self.memory.interval or not self._worth_reading(new):
                 return
         self._start_memory_job(lambda: self._consolidate_memory(periodic=True))
@@ -445,7 +456,7 @@ class CharacterChat:
             if self.busy or self._resetting or self._memory_pending:
                 return
             through = self.memory.snapshot()[2]
-            pending = [dict(e) for e in self.log if e.get('memory_event', 0) > through]
+            pending = [dict(e) for e in self._context_log() if e.get('memory_event', 0) > through]
         if self._worth_reading(pending):
             self._start_memory_job(lambda: self._consolidate_memory(events=pending))
 
@@ -462,11 +473,11 @@ class CharacterChat:
                 notes, revision, through, attempted = self.memory.snapshot()
                 if periodic:
                     # A reset or another reply may have completed while this job was queued.
-                    new = [e for e in self.log if e.get('memory_event', 0) > max(through, attempted)]
+                    new = [e for e in self._context_log() if e.get('memory_event', 0) > max(through, attempted)]
                     if (self.busy or self._resetting or len(new) < self.memory.interval
                             or not self._worth_reading(new)):
                         return
-                source = self.log if events is None else events
+                source = self._context_log() if events is None else events
                 events = [dict(e) for e in source if e.get('memory_event', 0) > through]
             if not self._worth_reading(events):
                 return
@@ -666,7 +677,7 @@ class CharacterChat:
             self._resetting = True
             # Copy what is not yet in the notes; the copy is consolidated after the history is gone.
             through = self.memory.snapshot()[2] if self.memory else 0
-            pending = [dict(e) for e in self.log if self.memory and e.get('memory_event', 0) > through]
+            pending = [dict(e) for e in self._context_log() if self.memory and e.get('memory_event', 0) > through]
         try:
             if self._worth_reading(pending):
                 self._start_memory_job(lambda: self._consolidate_memory(events=pending))
@@ -909,7 +920,7 @@ class CharacterChat:
             previous = [{**e, 'text': '\n'.join([e.get('text') or ''] + [
                             f'（候選）《{b["title"]}》{b.get("meta", "")}：{b.get("hook", "")} {b.get("url", "")}'.rstrip()
                             for b in e.get('books') or []]).strip()}
-                        for e in self.log if e['type'] in ('user', 'hinata')]
+                        for e in self._context_log() if e['type'] in ('user', 'hinata')]
             previous = [e for e in previous if e['text']]
             if previous and previous[-1]['type'] == 'user' and previous[-1]['text'] == text:
                 previous = previous[:-1]
@@ -1076,7 +1087,9 @@ class CharacterChat:
                 self._run_story_provider(text, provider, runner)
                 return
             # Local history is the source of context across transports, including JA/emotion blocks.
-            previous = self.log[:-1] if self.log and self.log[-1]['type'] == 'user' else self.log
+            previous = self._context_log()
+            if previous and previous[-1]['type'] == 'user':
+                previous = previous[:-1]
             transcript = []
             for event in previous[-40:]:
                 if event['type'] not in ('user', 'hinata'):

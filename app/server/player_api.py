@@ -622,7 +622,7 @@ def create_player(cfg: dict, broker, character_lookup=None, character_ids=None):
         ident = body.get('story_id')
         _discuss_book(ident, eligible=True)
         try:
-            return ctx.discuss.set_focus(ident, body.get('episode'))
+            return ctx.discuss.set_focus(ident, body.get('episode'), body.get('scope'))
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from None
 

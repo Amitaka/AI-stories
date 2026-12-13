@@ -1,5 +1,5 @@
 import { DISCUSS_TEXT, discussionBooks, focusDiscussion } from './discuss'
-import type { DiscussRange } from './discuss'
+import type { DiscussRange, DiscussScope } from './discuss'
 import { character, characterPrefix } from './character'
 import { loadWishes, wishButton } from './wishlist'
 import { heldNote } from './held'
@@ -160,6 +160,8 @@ export class ChatPanel {
   private book: Record<ChatMode, string | null> = { story: null, talk: null, discuss: null, trpg: null }
   /** Which 集 of the discussed book she holds the script of; only long books are limited. */
   private range: DiscussRange | null = null
+  private pickingRange = false
+  private unanswered: Partial<Record<ChatMode, ChatEvent>> = {}
   /**
    * 點故事 put the conversation about a finished book away when the request was about something
    * else: its title, while 接回去 can still bring it back (until a second message in the new one).
@@ -201,6 +203,20 @@ export class ChatPanel {
     range.hidden = true
     range.onchange = () => void this.pickRange(range.value)
     bookTitle.after(range)
+    const scope = document.createElement('select')
+    scope.className = 'discuss-range discuss-scope'
+    scope.setAttribute('aria-label', '她帶多少內容來聊這本書')
+    scope.title = '她帶多少內容來聊這本書。完整討論：聽過的原文都帶著，太長的書從最近的段落往前放。'
+      + '重點討論：只帶一集的原文，其他段落靠摘要。概要討論：不帶原文，只靠摘要聊主題和人物。只影響這本書。'
+    scope.hidden = true
+    for (const [value, label] of [['full', '完整討論'], ['episode', '重點討論：只帶一集原文'], ['overview', '概要討論：只帶摘要']]) {
+      const option = document.createElement('option')
+      option.value = value
+      option.textContent = label
+      scope.append(option)
+    }
+    scope.onchange = () => void this.pickRange(scope.value === 'overview' ? '' : String(this.range?.focus ?? ''), scope.value as DiscussScope)
+    bookTitle.after(scope)
     this.lookBack.type = 'button'
     this.lookBack.className = 'look-back'
     this.lookBack.textContent = '↑ 回顧'
@@ -466,19 +482,20 @@ export class ChatPanel {
     }
   }
 
-  async send(text: string, mode: ChatMode = this.mode) {
+  async send(text: string, mode: ChatMode = this.mode, retry?: ChatEvent) {
+    if (mode === 'discuss' && this.pickingRange) return
     text = text.trim()
-    const pending = mode === this.mode ? this.pendingImage : undefined
+    const pending = !retry && mode === this.mode ? this.pendingImage : undefined
     if (this.busy[mode] || this.sending.has(mode) || (pending && !pending.id) || (!text && !pending?.id))
       return
     const draft = mode === this.mode ? this.dockInput.value : undefined
     this.sending.add(mode)
     this.renderAttachment()
-    const res = await this.post('/api/chat', chatSendBody(mode, text, this.storyLength, pending?.id))
+    const res = await this.post('/api/chat', chatSendBody(mode, text, this.storyLength, retry?.image ?? pending?.id))
     this.sending.delete(mode)
     if (res.ok) {
       if (pending && this.pendingImage === pending) this.clearImage()
-      if (mode === this.mode && this.dockInput.value === draft) {
+      if (!retry && mode === this.mode && this.dockInput.value === draft) {
         this.dockInput.value = ''
         this.fit(this.dockInput, 96)
       }
@@ -547,6 +564,7 @@ export class ChatPanel {
         this.vision = data.routing?.vision ?? {}
         if (data.snapshot || !canAttachImage(this.mode, this.vision)) this.clearImage()
         if (data.snapshot) {
+          this.unanswered = {}
           for (const m of CHAT_MODES) this.logs[m].innerHTML = ''
           for (const m of CHAT_MODES) this.said[m] = []
         }
@@ -577,6 +595,7 @@ export class ChatPanel {
     const log = this.logs[mode]
     switch (e.type) {
       case 'reset':
+        delete this.unanswered[mode]
         if (mode === this.mode) this.clearImage()
         log.innerHTML = ''
         this.said[mode] = []
@@ -595,6 +614,7 @@ export class ChatPanel {
         this.foldNote(e.text ?? '')
         break
       case 'user': {
+        this.unanswered[mode] = e
         if (mode === 'story' && this.folded !== null && ++this.foldedTurns > 1) {
           this.folded = null
           for (const b of log.querySelectorAll('.unfold')) b.remove()
@@ -612,6 +632,7 @@ export class ChatPanel {
         break
       }
       case 'hinata': {
+        delete this.unanswered[mode]
         // 撞書: a word about the books she has just offered; the cards and choices under them stay.
         const aside = !!e.aside && !e.books?.length && !e.choices?.length
         if (!aside)
@@ -638,6 +659,7 @@ export class ChatPanel {
       }
       case 'error':
         this.bubble(mode, 'error', e)
+        delete this.unanswered[mode]
         if (live)
           this.reply[mode] = `（${e.text ?? '出了點狀況'}）`
         break
@@ -678,21 +700,29 @@ export class ChatPanel {
     this.renderRange()
   }
 
-  private async pickRange(value: string) {
+  private async pickRange(value: string, scope?: DiscussScope) {
     const id = this.range?.story_id
-    if (!id)
+    if (!id || this.pickingRange || this.busy.discuss)
       return
-    // A refused change (she is mid-reply) leaves the picker on what she still holds.
-    try { this.range = await focusDiscussion(id, value ? Number(value) : null) }
-    catch { /* keep the current range */ }
+    this.pickingRange = true
+    this.renderRange()
+    try {
+      const updated = await focusDiscussion(id, value ? Number(value) : null, scope)
+      if (this.range?.story_id === id) this.range = updated
+    }
+    catch { this.note('discuss', '討論範圍沒換成，等一下再試試。') }
+    this.pickingRange = false
     this.renderRange()
   }
 
-  /** The picker beside the book title: shown only when the book is too long to hold at once. */
   private renderRange() {
-    const select = this.dock.querySelector<HTMLSelectElement>('.discuss-range')!
-    const range = this.mode === 'discuss' && this.titles.discuss && this.range?.limited
-      && this.range.episodes.length > 1 ? this.range : null
+    const scope = this.dock.querySelector<HTMLSelectElement>('.discuss-scope')!
+    const select = this.dock.querySelector<HTMLSelectElement>('.discuss-range:not(.discuss-scope)')!
+    const current = this.mode === 'discuss' && this.titles.discuss ? this.range : null
+    scope.hidden = !current
+    scope.value = current?.scope ?? 'full'
+    scope.disabled = this.busy.discuss || this.pickingRange
+    const range = current?.limited && current.scope !== 'overview' && current.episodes.length > 1 ? current : null
     select.hidden = !range
     if (!range)
       return
@@ -707,7 +737,7 @@ export class ChatPanel {
     for (const e of range.episodes)
       option(String(e.episode), `翻回第 ${e.episode} 集（第 ${e.first}～${e.last} 段）`)
     select.value = range.focus ? String(range.focus) : ''
-    select.disabled = this.busy.discuss
+    select.disabled = scope.disabled
   }
 
   private renderBusy() {
@@ -963,6 +993,18 @@ export class ChatPanel {
       box.className = 'choices books'
       box.append(...books.map(book => this.bookCard(mode, book)))
       li.append(box)
+    }
+    const failed = this.unanswered[mode]
+    if (who === 'error' && failed && (mode === 'discuss' || mode === 'talk')) {
+      const actions = document.createElement('div')
+      actions.className = 'choices'
+      const retry = document.createElement('button')
+      retry.type = 'button'
+      retry.className = 'text-btn'
+      retry.textContent = '重試'
+      retry.onclick = () => void this.send(failed.text ?? '', mode, failed)
+      actions.append(retry)
+      li.append(actions)
     }
     if (at) {
       const t = document.createElement('time')

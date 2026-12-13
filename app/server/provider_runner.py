@@ -48,6 +48,13 @@ def antigravity_messages(text: str, limit: int = AGY_MESSAGE_BYTES) -> list[str]
             for i, piece in enumerate(pieces, 1)] + [AGY_NEXT.format(i=total) + rest.lstrip('\n')]
 
 
+class ContentRejected(ValueError):
+    """The provider explicitly declined this input."""
+
+
+CONTENT_REJECTED = '這一則被 Google 的內容安全審查擋下來了：送過去的內容裡有它不收的字眼，再試一次通常也一樣。'
+
+
 class Cancelled(Exception):
     pass
 
@@ -298,8 +305,7 @@ class ProviderRunner:
                         raise ValueError(f'這一則被{safeguards_flagged(out) or "模型"}的安全審查擋下來了。'
                                          '正常的內容偶爾也會被誤判，再試一次；一直被擋的話換一個模型。')
                     if kind == 'antigravity' and content_filtered(out + self.stderr_tail):
-                        raise ValueError('這一則被 Google 的內容安全審查擋下來了：送過去的內容裡有它不收的字眼，'
-                                         '再試一次通常也一樣。換一個模型或接口再聊。')
+                        raise ContentRejected(CONTENT_REJECTED)
                     raise ValueError(f'{p["name"]} 執行失敗（{self.proc.returncode}），請確認已登入且命令列版本支援非互動模式。')
                 if kind == 'claude':
                     result = json.loads(out)

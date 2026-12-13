@@ -597,10 +597,75 @@ class DiscussTests(unittest.TestCase):
         self.assertEqual((len(book.log), len(openings())), (count, 3))
         self.assertEqual(json.loads(self.mode._episodes_path('a').read_text(encoding='utf-8')), {'finished': 2, 'through': 5})
 
+    def test_scope_is_per_book_and_overview_never_turns_back(self):
+        self.long_book()
+        self.mode.cfg['discuss_text_budget'] = 45000
+        book = self.opened()
+        self.assertIn('字幕a1-', self.mode.context('a'))
+        self.mode.set_focus('a', None, 'episode')
+        self.assertNotIn('字幕a1-', self.mode.context('a'))
+        self.assertIn('字幕a4-', self.mode.context('a'))
+        self.assertEqual(self.mode._turn_back('翻回第 1 集'), 1)
+        self.assertIn('字幕a1-', self.mode.context('a'))
+        self.assertNotIn('字幕a4-', self.mode.context('a'))
+        self.mode.set_focus('a', None, 'overview')
+        self.assertIsNone(self.mode._turn_back('翻回第 2 集'))
+        context = self.mode.context('a')
+        for section in ['概要討論', '#### 劇情', '#### 角色', '#### 可以聊的點']:
+            self.assertIn(section, context)
+        for omitted in ['字幕a', '## 聽過的原文', '#### 台詞', '#### 我說過的話']:
+            self.assertNotIn(omitted, context)
+        self.assertEqual(self.mode.scope('b'), 'full')
+        with self.assertRaises(ValueError):
+            self.mode.set_focus('a', None, 'invalid')
+        book.busy = True
+        self.assertFalse(self.mode.set_focus('a', None, 'full')['ok'])
+        book.busy = False
+        self.opened(fresh=True)
+        self.assertEqual(self.mode.range('a')['scope'], 'overview')
+        self.mode.set_focus('a', None, 'full')
+        self.assertIn('字幕a1-', self.mode.context('a'))
+
+    def test_rejected_digest_is_not_retried_and_overview_does_not_fall_back_to_script(self):
+        book = self.mode.book('a')
+        with patch.object(self.mode, '_complete', side_effect=discuss.ContentRejected('拒絕')) as run:
+            self.mode.build_digests(book)
+        self.assertEqual(run.call_count, 2)  # one call per heard part
+        self.mode.set_focus('a', None, 'overview')
+        context = self.mode.context('a')
+        self.assertIn(discuss.UNCLEAR, context)
+        self.assertNotIn('字幕a', context)
+
+    def test_failed_turn_stays_visible_but_out_of_both_prompt_paths(self):
+        book = self.opened()
+        self.turn(book)
+        provider = {'id': 'fake', 'kind': 'antigravity', 'name': '假接口'}
+        book._push({'type': 'user', 'text': '失敗的訊息'})
+        with patch.object(ProviderRunner, 'complete', side_effect=discuss.ContentRejected(discuss.CONTENT_REJECTED)) as run:
+            book._run_provider('失敗的訊息', provider)
+        run.assert_called_once()
+        self.assertNotIn('換一個模型', book.log[-1]['text'])
+        self.assertIn(discuss.SCOPE_TIP, book.log[-1]['text'])
+        self.assertEqual(book.log[-2]['text'], '失敗的訊息')
+        # Another model's misjudged reply keeps its own advice; so does a refusal in 概要討論.
+        other = book._push({'type': 'error', 'text': '這一則被模型的安全審查擋下來了。正常的內容偶爾也會被誤判，再試一次。'})
+        self.assertNotIn('概要討論', other['text'])
+        self.mode.set_focus(book.story_id, None, 'overview')
+        self.assertNotIn('概要討論', book._push({'type': 'error', 'text': discuss.CONTENT_REJECTED})['text'])
+        self.mode.set_focus(book.story_id, None, 'full')
+        book._push({'type': 'user', 'text': '新的問題'})
+        self.assertNotIn('失敗的訊息', book._prompt('新的問題'))
+        with patch.object(ProviderRunner, 'complete', return_value=OPENING) as run:
+            book._run_provider('新的問題', provider)
+        prompt = run.call_args.args[1]
+        self.assertIn('我覺得她還在猶豫', prompt)
+        self.assertNotIn('失敗的訊息', prompt)
+        self.assertEqual(prompt.count('新的問題'), 1)
+
     def test_turning_back_to_an_episode_swaps_its_script_in(self):
         self.long_book()
         view = self.mode.range('a')
-        self.assertEqual(view, {'story_id': 'a', 'limited': True, 'focus': None, 'episodes': [
+        self.assertEqual(view, {'story_id': 'a', 'scope': 'full', 'limited': True, 'focus': None, 'episodes': [
             {'episode': 1, 'first': 1, 'last': 2, 'text': 'none'}, {'episode': 2, 'first': 3, 'last': 4, 'text': 'full'}]})
         context = self.mode.context('a')
         self.assertIn('## 集\n- 第 1 集：第 1～2 段（只記得摘要）\n- 第 2 集：第 3～4 段（原文在手上）', context)

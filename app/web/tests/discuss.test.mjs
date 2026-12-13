@@ -57,8 +57,10 @@ test('turning back to an episode posts the book and episode, null for the newest
   })
   assert.deepEqual(await client.focusDiscussion('book-a', 2), range)
   await client.focusDiscussion('book-a', null)
+  await client.focusDiscussion('book-a', null, 'overview')
   assert.deepEqual(calls, [{ url: '/api/discuss/focus', body: { story_id: 'book-a', episode: 2 } },
-    { url: '/api/discuss/focus', body: { story_id: 'book-a', episode: null } }])
+    { url: '/api/discuss/focus', body: { story_id: 'book-a', episode: null } },
+    { url: '/api/discuss/focus', body: { story_id: 'book-a', episode: null, scope: 'overview' } }])
   const busy = api(async () => ({ ok: true, json: async () => ({ ok: false, reason: 'busy' }) }))
   await assert.rejects(busy.focusDiscussion('book-a', 1), /等一下就好/)
 })
@@ -127,6 +129,43 @@ function panel(respond = () => ({ ok: true })) {
   }
   return { chat, elements, voiced, heard, requests, poll, chooseFile }
 }
+
+test('scope remains available on short books and overview hides the episode picker', async () => {
+  const app = panel()
+  await app.poll([])
+  app.chat.show('discuss')
+  const dock = app.elements.get('#talk-dock')
+  const scope = dock.querySelector('.discuss-scope')
+  const episodes = dock.querySelector('.discuss-range:not(.discuss-scope)')
+  app.chat.range = { story_id: 'a', scope: 'full', limited: false, episodes: [{ episode: 1 }, { episode: 2 }] }
+  app.chat.renderRange()
+  assert.equal(scope.hidden, false)
+  assert.equal(episodes.hidden, true)
+  app.chat.range.limited = true
+  app.chat.range.scope = 'episode'
+  app.chat.renderRange()
+  assert.equal(episodes.hidden, false)
+  app.chat.range.scope = 'overview'
+  app.chat.renderRange()
+  assert.equal(episodes.hidden, true)
+  assert.equal(scope.value, 'overview')
+})
+
+test('retry sends only the failed message and its original image on explicit click', async () => {
+  const app = panel()
+  await app.poll([{ mode: 'discuss', type: 'user', text: '原問題', image: 'photo-1', restored: true },
+    { mode: 'discuss', type: 'error', text: '失敗', restored: true }])
+  app.chat.show('discuss')
+  const error = app.chat.logs.discuss.children.at(-1)
+  const retry = error.children.find(c => c.className === 'choices').children[0]
+  assert.equal(retry.textContent, '重試')
+  assert.equal(app.requests.length, 0)
+  app.chat.dockInput.value = '保留草稿'
+  retry.onclick()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(app.requests.at(-1).body, { mode: 'discuss', text: '原問題', image: 'photo-1' })
+  assert.equal(app.chat.dockInput.value, '保留草稿')
+})
 
 test('loaded book history stays silent and fresh discussion reply speaks once', async () => {
   const app = panel()
