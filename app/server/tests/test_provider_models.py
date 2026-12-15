@@ -336,6 +336,32 @@ class ModelSettingsAPITests(unittest.TestCase):
         body['providers']['codex']['reasoning_effort'] = 'unrecognized-effort'
         self.assertEqual(self.client.put('/api/ai-settings', json=body).status_code, 400)
 
+    def test_api_model_list_shows_the_version_behind_an_alias(self):
+        body = self.client.get('/api/ai-settings').json()
+        body['providers']['deepseek'].update(api_key='secret-token', base_url='https://example.com/v1/chat/completions')
+        self.assertEqual(self.client.put('/api/ai-settings', json=body).status_code, 200)
+        response = MagicMock(status=200)
+        response.__enter__.return_value = response
+        response.read.return_value = json.dumps({'data': [
+            {'id': 'test-alias', 'name': 'Test Flash', 'client_metadata': {'harness': {'badge': {'text': '1214'}}}},
+            {'id': 'test-plain'}]}).encode()
+        connection = Mock()
+        connection.getresponse.return_value = response
+        with patch('provider_models.http.client.HTTPSConnection', return_value=connection) as connect:
+            info = self.client.get('/api/ai-settings/deepseek/models').json()
+            self.client.get('/api/ai-settings/deepseek/models')
+        self.assertEqual(connect.call_count, 1)
+        self.assertEqual(connection.request.call_args.args[:2], ('GET', '/v1/models'))
+        self.assertEqual(connection.request.call_args.kwargs['headers']['Authorization'], 'Bearer secret-token')
+        self.assertEqual([(m['id'], m['name'], m['version']) for m in info['models']],
+                         [('test-alias', 'Test Flash', '1214'), ('test-plain', 'test-plain', '')])
+        self.assertNotIn('secret-token', json.dumps(info))
+        response.status = 404
+        with patch('provider_models.http.client.HTTPSConnection', return_value=connection):
+            info = self.client.get('/api/ai-settings/deepseek/models?refresh=true').json()
+        self.assertEqual(info['models'], [])
+        self.assertIn('沒有回報模型清單', info['error'])
+
     def test_recent_provider_metadata_survives_restart_without_exposing_chat_text(self):
         mode = self.app.state.players['gpt'].state.runtime.chat.mode('talk')
         mode._request_provider = {'id': 'codex', 'kind': 'codex'}

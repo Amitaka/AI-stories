@@ -68,6 +68,7 @@ Grok 使用 Grok Build CLI 接口，沿用 `grok login` 的登入狀態，不需
 API 連線使用 OpenAI 相容的 `POST /chat/completions`，支援 DeepSeek、Grok 及其他相容服務。網址可填基底網址（如 `https://服務/v1`），或完整 `/chat/completions` 路徑。
 
 - [DeepSeek](https://api-docs.deepseek.com/)：基底網址 `https://api.deepseek.com`，預設模型 `deepseek-flash`，可改為帳號支援的其他模型。金鑰可填於設定，或由 `DEEPSEEK_API_KEY` 讀取。
+- 已設定金鑰（或勾選不需要金鑰）的 API 接口，設定頁會向服務的 `GET /models` 讀取模型清單供選擇，快取五分鐘，「重新讀取模型資訊」可立即更新。服務有回報別名背後的版本時（DeepSeek 的 `deepseek-flash` 會回報如 `1214`），清單與「點故事／閒聊」那兩行會標出「（1214 版）」。這是讀取清單當下的版本；聊天回覆只回傳別名，「最近呼叫」不帶版本。服務沒有這個端點時清單留空，模型 ID 手動填寫。
 - 「＋ 新增相容 API」可建立多組不同的網址、模型與金鑰。本機服務可用 HTTP，遠端服務需 HTTPS。不需驗證的本機服務可在「進階」勾選「不需要金鑰」。自行新增的接口可在其頁面刪除。
 
 已存金鑰不回傳前端，留空會保留，勾選清除才會移除。更換網址不沿用本機已存金鑰，需重新填寫。金鑰保存在本機設定檔中，該檔已排除於 Git；也可只保存環境變數名稱。API 計費與 CLI／桌面產品訂閱分別以各服務規則為準。

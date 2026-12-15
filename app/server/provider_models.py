@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+import hashlib
+import http.client
 import json
 from pathlib import Path
 import queue
@@ -10,6 +12,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from urllib.parse import urlsplit
 
 
 EFFORTS = ('none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra')
@@ -52,6 +55,54 @@ class ModelCatalog:
 
             threading.Thread(target=renew, daemon=True).start()
         return cached[1]
+
+    def api(self, base_url: str, key: str, refresh: bool = False) -> dict:
+        """The models an OpenAI-compatible service lists at GET /models, with the version each
+        alias is served by when the service reports one. The chat reply only echoes the alias."""
+        empty = {'models': [], 'default_model': '', 'source': '', 'error': ''}
+        url = urlsplit((base_url or '').rstrip('/'))
+        if url.scheme not in ('http', 'https') or not url.hostname:
+            return empty
+        path = url.path.rstrip('/').removesuffix('/chat/completions') + '/models'
+        cache_key = f'api:{url.scheme}://{url.netloc}{path}:{hashlib.sha256(key.encode()).hexdigest()[:12]}'
+        with self._lock_for(cache_key):
+            cached = self.cache.get(cache_key)
+            if cached and not refresh and time.monotonic() - cached[0] < 300:
+                return cached[1]
+            try:
+                result = {**empty, 'models': self._query_api(url, path, key), 'source': '接口的模型清單'}
+            except (OSError, ValueError, KeyError, TypeError, AttributeError, http.client.HTTPException):
+                result = {**empty, 'error': '這個接口沒有回報模型清單，看不到模型版本；模型 ID 請手動填寫。'}
+            self.cache[cache_key] = (time.monotonic(), result)
+            return result
+
+    @staticmethod
+    def _query_api(url, path: str, key: str) -> list[dict]:
+        cls = http.client.HTTPSConnection if url.scheme == 'https' else http.client.HTTPConnection
+        conn = cls(url.hostname, url.port, timeout=15)
+        try:
+            conn.request('GET', path, headers={'Accept': 'application/json',
+                                               **({'Authorization': 'Bearer ' + key} if key else {})})
+            with conn.getresponse() as response:
+                if response.status >= 400:
+                    raise ValueError(f'HTTP {response.status}')
+                payload = response.read(4 * 1024 * 1024 + 1)
+        finally:
+            conn.close()
+        if len(payload) > 4 * 1024 * 1024:
+            raise ValueError('model list too large')
+        models = []
+        for row in json.loads(payload)['data']:
+            ident = str(row['id'])[:200]
+            name = row.get('name')
+            # DeepSeek reports the dated version behind an alias as a badge in client_metadata.
+            badges = [v.get('badge', {}).get('text') for v in (row.get('client_metadata') or {}).values()
+                      if isinstance(v, dict) and isinstance(v.get('badge'), dict)]
+            version = next((b for b in badges if isinstance(b, str) and b.strip()), '')
+            models.append({'id': ident, 'name': name[:200] if isinstance(name, str) and name else ident,
+                           'version': version.strip()[:40],
+                           'efforts': list(PROVIDER_EFFORTS['openai-compatible']), 'default_effort': ''})
+        return models
 
     def grok_build(self, exe: str | None, refresh: bool = False) -> dict:
         if not exe or not Path(exe).is_file():

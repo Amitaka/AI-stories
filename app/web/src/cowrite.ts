@@ -12,7 +12,7 @@
 import { character, characters } from './character'
 import { attachMic, cancelMic } from './mic'
 import {
-  ARC_HINT, FIRST_DELAY_MS, LEADS, LENGTHS, NOTE_FILE, SEATS, api, asWritten, button, chars, count, h, limits, noteName, noteVerb, noteWhere, seatsTables,
+  ARC_HINT, FIRST_DELAY_MS, LEADS, LENGTHS, NOTE_FILE, SEATS, api, asWritten, button, chars, count, h, isNotes, kindWord, limits, noteName, noteVerb, noteWhere, seatsTables,
   seatsWord, sure, written,
 } from './cowrite-ui'
 import type {
@@ -148,7 +148,7 @@ export class Desk {
     for (const w of works) {
       const card = h('button', { type: 'button', class: 'desk-work', onclick: () => void this.openWork(w.id) },
         asWritten(h('strong', { textContent: w.title })),
-        h('span', { textContent: `${w.kind === 'scenario' ? '跑團劇本・' : ''}${w.volumes > 1 ? `${w.volumes} 卷・` : ''}${w.scenes} 個場景・${w.paragraphs} 段${w.target.includes('ja') ? `・日文版本 ${w.translated} 段` : ''}` }),
+        h('span', { textContent: `${kindWord(w.kind)}${w.volumes > 1 ? `${w.volumes} 卷・` : ''}${w.scenes} 個場景・${w.paragraphs} 段${w.target.includes('ja') ? `・日文版本 ${w.translated} 段` : ''}` }),
         h('small', { textContent: `上次動它：${w.updated.slice(0, 16)}` }))
       list.append(h('div', { class: 'desk-work-row' }, card,
         button('刪除', () => this.deleteWork(w), 'delete', '把這部作品整個刪掉，會先問一次')))
@@ -193,32 +193,36 @@ export class Desk {
     const length = h('select', {}, h('option', { value: '', textContent: '還沒決定' }),
       ...LENGTHS.map(([value, textContent]) => h('option', { value, textContent })))
     // A tabletop scenario is written in Chinese for the keeper and has no length to choose.
-    const kind = h('select', {}, h('option', { value: '', textContent: '故事（小說、遊戲劇本）' }),
-      h('option', { value: 'scenario', textContent: '跑團劇本（寫好以後放上跑團桌）' }))
+    const kind = h('select', {}, h('option', { value: '', textContent: '故事（小說）' }),
+      h('option', { value: 'scenario', textContent: '跑團劇本（寫好以後放上跑團桌）' }),
+      h('option', { value: 'game', textContent: '遊戲劇本（用玩法說故事的遊戲）' }))
     const forStory = [
       h('div', { class: 'desk-field' }, '寫好以後要拿來做什麼',
-        h('label', { class: 'check' }, zhBox, ' 中文稿（中文小說或遊戲劇本）'),
+        h('label', { class: 'check' }, zhBox, ' 中文稿'),
         h('label', { class: 'check' }, ja, ' 日文稿（投なろう／カクヨム；她唸的時候順便譯）')),
       h('label', { class: 'desk-field' }, '打算寫多長（決定大綱上有哪幾拍，之後可以改）', length),
     ]
     const forScenario = h('p', { class: 'panel-note', hidden: true, textContent:
       `給幾位探索者玩不用現在決定，寫的時候再定，也可以寫成不限人數。劇本的每一節（導入、真相、登場人物、場景、線索鏈、結局、主持提醒）會先開好，是空的。先在故事設計跟${character.name}把真相、人物與線索想出來，再一節一節寫或請她起草；寫好以後從「匯出」放上跑團桌。一起寫過這份劇本的人物都知道真相，上桌時只能當主持人；你自己下場玩也會知道後面的事，比較適合在旁邊聽她們跑。` })
+    const forGame = h('p', { class: 'panel-note', hidden: true, textContent:
+      `寫的是這樣的遊戲：玩家在一個不大的箱庭裡和對手對峙，到四周找東西變強，再回去對峙，故事就在這個循環裡說出來。對峙靠數值與規則分勝負，實際怎麼玩由你決定。劇本的每一節（玩法核心、登場人物、箱庭、物品與能力、進度鏈、插入場景、台詞、結局）會先開好，是空的。先在故事設計跟${character.name}把一輪對峙怎麼玩想清楚，再想每件物品透露什麼、過了哪一關開哪裡；各節可以自己寫或請她起草。這裡寫的是故事和規則的書面版本，好不好玩要在遊戲引擎裡做出來才試得出來：寫好從「匯出」拿給引擎讀的資料，在引擎裡試出要改的再回來跟她說。` })
     kind.onchange = () => {
       for (const el of forStory)
         el.hidden = !!kind.value
-      forScenario.hidden = !kind.value
+      forScenario.hidden = kind.value !== 'scenario'
+      forGame.hidden = kind.value !== 'game'
     }
     this.dialog('從一個點子開始', [
       h('p', { textContent: `不用先寫好什麼。${character.name}會一次問你一件事，陪你把想寫的故事想清楚；談定的事她會提議記進設定集，你按「記下」才算數。想得差不多了，再開第一場動筆。` }),
       h('label', { class: 'desk-field' }, '書名', title),
       h('label', { class: 'desk-field' }, '要寫的是', kind),
-      ...forStory, forScenario,
+      ...forStory, forScenario, forGame,
     ], [
       button('開始想', async () => {
         try {
           const target = [ja.checked && 'ja', zhBox.checked && 'zh'].filter(Boolean)
           const made = await api<Work>('/works', 'POST', kind.value
-            ? { title: title.value.trim() || '還沒取名的劇本', kind: 'scenario' }
+            ? { title: title.value.trim() || '還沒取名的劇本', kind: kind.value }
             : { title: title.value.trim() || '還沒取名的故事', target, length: length.value })
           this.closeDialog()
           await this.openWork(made.id)
@@ -364,7 +368,7 @@ export class Desk {
     this.renderDesk()
     this.watchJob()
     // A scenario whose parts are all still blank is thought up first: it opens on the design page.
-    const blank = this.work.kind === 'scenario' && !sceneId && this.work.scenes.every(s => !s.paragraphs)
+    const blank = isNotes(this.work) && !sceneId && this.work.scenes.every(s => !s.paragraphs)
     const first = blank ? undefined : this.work.scenes.find(s => s.id === sceneId) ?? this.work.scenes[0]
     if (first)
       await this.openScene(first.id)
@@ -466,7 +470,9 @@ export class Desk {
     const idea = this.idea!
     const kids: HTMLElement[] = [
       h('h3', { title: '點一下改書名', onclick: () => void this.renameWork() }, written(`《${work.title}》`)),
-      h('p', { class: 'desk-summary', textContent: work.kind === 'scenario'
+      h('p', { class: 'desk-summary', textContent: work.kind === 'game'
+        ? `這是一份遊戲劇本。先在這裡跟${character.name}把它想出來：一輪對峙怎麼玩、真相是什麼、對手是誰、每個階段規則變了什麼又開了哪裡。談定的她會提議記進設定集，你按「記下」才算數；左邊每一節是劇本實際的文字，可以自己寫或請她起草。數值、物品、階段與台詞各有固定的寫法，請她起草就會照著寫；匯出時這些行會轉成給遊戲引擎讀的資料。`
+        : work.kind === 'scenario'
         ? `這是一份跑團劇本。先在這裡跟${character.name}把它想出來：真相是什麼、會遇到什麼危險、有哪些人、探索者會經過哪些地方。談定的她會提議記進設定集，你按「記下」才算數；左邊每一節是劇本實際的文字，可以自己寫或請她起草。寫好以後從「匯出」放上跑團桌。`
         : work.scenes.length
         ? `這裡設計的是整部作品：一句話的概念、主要角色，和一條從頭排到尾的大綱。接下來怎麼走、哪裡還沒想好，談定的事${character.name}會提議記進設定集。`
@@ -490,12 +496,15 @@ export class Desk {
     const outlined = design.line.some(r => r.kind === 'entry')
     const started = outlined || design.core.some(r => r.body) || Object.keys(design.kept).length > 0 || design.arcs.some(a => Object.keys(a.have).length > 0)
     kids.push(h('div', { class: 'desk-actions' },
-      button(work.kind === 'scenario' ? '＋新的一節' : work.scenes.length ? '＋新的一場' : '開第一場，開始寫', () => this.newScene(), noted.length || idea.outline.trim() ? 'primary' : ''),
+      button(isNotes(work) ? '＋新的一節' : work.scenes.length ? '＋新的一場' : '開第一場，開始寫', () => this.newScene(), noted.length || idea.outline.trim() ? 'primary' : ''),
       button('看設定集', () => void openBible(this)),
       // Always there, shown while something waits: the count changes as he keeps and settles them.
       Object.assign(button(`待確認（${work.open ?? 0}）`, () => void openQuestions(this), 'desk-open-count',
         `記下來還沒決定的事：一條一條和${character.name}聊，說定了她會提出設定集要怎麼改`), { hidden: !work.open }),
-      work.kind === 'scenario'
+      work.kind === 'game'
+        ? button('請她檢查劇本', () => void this.askIdea('', true), '',
+            `${character.name}把劇本各節和設定集對一遍，找出照這樣做出來會玩不下去的地方：過關要的東西是不是拿得到、每個階段有沒有新東西可找、每件物品是不是都說了一塊故事、結局的條件做不做得到。數值夠不夠過關、好不好玩她不判斷，那要在遊戲裡試。每一條你按「記下」才會進待確認，劇本她不會動`)
+        : work.kind === 'scenario'
         ? button('請她檢查劇本', () => void this.askIdea('', true), '',
             `${character.name}把劇本各節和設定集對一遍，找出照這樣上桌會出問題的地方：線索是不是拿得到、有沒有平安離開的路、判定用的技能對不對。每一條你按「記下」才會進待確認，劇本她不會動`)
         : button('請她檢查結構', () => void this.askIdea('', true), '',
@@ -579,7 +588,7 @@ export class Desk {
       rest()
       return el
     }
-    const scenario = work.kind === 'scenario'
+    const scenario = isNotes(work), game = work.kind === 'game'
     const kids: HTMLElement[] = [
       h('h4', { textContent: scenario ? '劇本的核心' : '故事核心' }),
       ...design.core.map(c => this.rowEditing === `core:${c.title}`
@@ -600,12 +609,16 @@ export class Desk {
         ].filter(line => line.length)).flatMap((line, n) => n ? ['\n', ...line] : line)
     kids.push(h('h4', { textContent: scenario ? '登場人物' : '主要角色' }))
     if (!design.arcs.length) {
-      kids.push(h('p', { class: 'panel-note', textContent: scenario
+      kids.push(h('p', { class: 'panel-note', textContent: game
+        ? `設定集還沒有人物。跟${character.name}聊到對手、記下以後，這裡就會出現；也可以自己加。`
+        : scenario
         ? `設定集還沒有人物。跟${character.name}聊到探索者會遇到的人、記下以後，這裡就會出現；也可以自己加。`
         : `設定集還沒有角色。跟${character.name}聊到主角、記下以後，這裡就會出現；也可以自己加。` }))
     }
     else {
-      kids.push(h('p', { class: 'panel-note', textContent: scenario
+      kids.push(h('p', { class: 'panel-note', textContent: game
+        ? '對手和箱庭裡其他的人，一人一行：想要什麼、隱瞞什麼、隨著階段怎麼轉變。對手一位就能撐起整個遊戲。'
+        : scenario
         ? '探索者會遇到的人，一人一行：知道什麼、隱瞞什麼、對探索者的態度。兩到四位就夠。'
         : '主角和擋在他前面的那個人，各一行就夠：想要什麼、一開始相信的謊言、最後看見的真相。配角不用寫。' }))
       const rest: HTMLElement[] = []
@@ -615,7 +628,7 @@ export class Desk {
         if (this.rowEditing === key)
           kids.push(this.arcEditor(a, fields, design.arcs.map(x => x.name)))
         else if (missing.length < fields.length)
-          kids.push(row(key, a.name, '', ends(a.have), '', missing.length ? `我們來想${a.name}的${missing.join('、')}。` : scenario ? `我想改${a.name}知道的、隱瞞的：` : `我想改${a.name}想要的、相信的：`, undefined,
+          kids.push(row(key, a.name, '', ends(a.have), '', missing.length ? `我們來想${a.name}的${missing.join('、')}。` : game ? `我想改${a.name}想要的、隱瞞的：` : scenario ? `我想改${a.name}知道的、隱瞞的：` : `我想改${a.name}想要的、相信的：`, undefined,
             [drop('characters', a.name, '這位角色', '整個條目從設定集的角色頁拿掉，正文和其他條目裡提到他的地方不會動')]))
         else
           rest.push(button(a.name, open(key), '', `寫${a.name}的${fields.join('、')}`))
@@ -640,7 +653,9 @@ export class Desk {
     const meter = design.meter
     kids.push(h('h4', { textContent: '大綱' }))
     if (scenario) {
-      kids.push(h('p', { class: 'panel-note', textContent: '探索者大致會經過的地點與事件，一條一件，照會經過的順序排。劇本沒有篇幅與節拍。' }))
+      kids.push(h('p', { class: 'panel-note', textContent: game
+        ? '遊戲的進度，一個階段一條，照順序排：這個階段規則變了什麼、開了哪裡、故事走到哪。劇本沒有篇幅與節拍。'
+        : '探索者大致會經過的地點與事件，一條一件，照會經過的順序排。劇本沒有篇幅與節拍。' }))
     }
     else if (!design.length) {
       kids.push(h('p', { class: 'panel-note', textContent: '故事從頭到尾會發生的事，一條一件，照順序排。選了打算寫多長，這裡會標出開頭、轉折、低谷、高潮大約該落在哪裡；不選也能寫。' }),
@@ -790,7 +805,9 @@ export class Desk {
       }
     }, '', '把這位角色的條目從設定集拿掉；正文和其他條目裡提到他的地方不會動')
     return this.editorBox(fresh ? '新的角色' : arc.name,
-      this.work?.kind === 'scenario'
+      this.work?.kind === 'game'
+        ? `${fields.join('、')}是寫這個人的台詞與反應時要知道的事，空著就是還沒定。`
+        : isNotes(this.work)
         ? `${fields.join('、')}是主持人帶這個人時要知道的事，空著就是還沒定。名字附上日文讀法（片假名或平假名）。`
         : fresh
           ? '想要、謊言、真相是主要角色才需要寫的，空著就是還沒定；配角只寫下面那一格就好。'
@@ -867,9 +884,9 @@ export class Desk {
     if (!work)
       return
     void (async () => {
-      const title = (await this.input(work.kind === 'scenario' ? '新的一節' : '新的一場',
-        [{ label: work.kind === 'scenario' ? '這一節的標題（會成為劇本裡的小標題）' : '場景的標題', value: work.kind === 'scenario' ? '' : `第 ${work.scenes.length + 1} 場` }],
-        work.kind === 'scenario' ? '開這一節' : '開這一場',
+      const title = (await this.input(isNotes(work) ? '新的一節' : '新的一場',
+        [{ label: isNotes(work) ? '這一節的標題（會成為劇本裡的小標題）' : '場景的標題', value: isNotes(work) ? '' : `第 ${work.scenes.length + 1} 場` }],
+        isNotes(work) ? '開這一節' : '開這一場',
         '加在稿子的最後，裡面是空的；開好以後按「寫第一段」開始寫。'))?.[0]
       if (!title)
         return
@@ -900,13 +917,13 @@ export class Desk {
     clearTimeout(this.firstTimer)
     this.hooks.quiet()
     if (check)
-      text = work.kind === 'scenario' ? '（請她檢查劇本）' : '（請她檢查結構）'
+      text = isNotes(work) ? '（請她檢查劇本）' : '（請她檢查結構）'
     const asked: TalkRow = { kind: check ? 'check' : 'idea', user: text, ids: [], lines: [] }
     if (text) {
       this.talk.push(asked)
       this.renderTalk()
     }
-    this.setBusy(check ? work.kind === 'scenario' ? `${character.name}在把劇本從頭對一遍…` : `${character.name}在把骨架從頭對一遍…` : text ? `${character.name}在想怎麼回你…` : `${character.name}在想怎麼開口…`)
+    this.setBusy(check ? isNotes(work) ? `${character.name}在把劇本從頭對一遍…` : `${character.name}在把骨架從頭對一遍…` : text ? `${character.name}在想怎麼回你…` : `${character.name}在想怎麼開口…`)
     try {
       const r = await api<Reply>(`/works/${work.id}/idea/say`, 'POST', check ? { task: 'check' } : { text, lead: this.lead })
       if (this.work?.id !== work.id || !this.idea) {
@@ -1226,11 +1243,11 @@ export class Desk {
       onclick: () => void this.openIdea() }, h('span', { class: 'n', textContent: '✎' }), h('span', { class: 't', textContent: '故事設計' })))
     if (!work.scenes.length)
       nav.append(h('p', { class: 'panel-note', textContent: '還沒有正文。按「加檔案」帶稿子來，或開一場直接在這裡寫。' }))
-    nav.append(h('button', { type: 'button', class: 'desk-scene add', title: work.kind === 'scenario' ? '在劇本最後加一節，標題會成為劇本裡的小標題' : '在最後加一個空白的場景，直接在這裡寫',
-      onclick: () => this.newScene() }, h('span', { class: 'n', textContent: '＋' }), h('span', { class: 't', textContent: work.kind === 'scenario' ? '新的一節' : '新的一場' })))
+    nav.append(h('button', { type: 'button', class: 'desk-scene add', title: isNotes(work) ? '在劇本最後加一節，標題會成為劇本裡的小標題' : '在最後加一個空白的場景，直接在這裡寫',
+      onclick: () => this.newScene() }, h('span', { class: 'n', textContent: '＋' }), h('span', { class: 't', textContent: isNotes(work) ? '新的一節' : '新的一場' })))
     if (work.scenes.length) {
       // A scenario is one text for the keeper: it is not cut into volumes.
-      if (work.kind !== 'scenario')
+      if (!isNotes(work))
         nav.append(h('button', { type: 'button', class: 'desk-scene add volume', title: '開新的一卷，裡面先放一個空白的場景；其他卷會收起來',
         onclick: () => this.newVolume() }, h('span', { class: 'n', textContent: '＋' }), h('span', { class: 't', textContent: '新的一卷' })))
       const whole = this.measure(work.scenes)
@@ -1582,7 +1599,7 @@ export class Desk {
   /** What the scene is for: the beat it carries (once a length is chosen) and the hook it ends on. */
   private planRow(scene: Scene) {
     const row = h('div', { class: 'desk-plan' })
-    if (this.work?.kind === 'scenario') {
+    if (isNotes(this.work)) {
       row.hidden = true
       return row
     }
@@ -2071,8 +2088,8 @@ export class Desk {
 
   private async askDraft(previous?: string[]) {
     const answer = await this.input(previous ? '再來一版草稿' : '請她起草',
-      [{ label: previous ? '這一版想往哪個方向改？（可以不填）' : this.work?.kind === 'scenario' ? '這一節要寫什麼？（可以不填）' : '這一段要寫什麼？（可以不填）', max: 500, optional: true }],
-      '請她寫', this.work?.kind === 'scenario'
+      [{ label: previous ? '這一版想往哪個方向改？（可以不填）' : isNotes(this.work) ? '這一節要寫什麼？（可以不填）' : '這一段要寫什麼？（可以不填）', max: 500, optional: true }],
+      '請她寫', isNotes(this.work)
         ? '不填就照設定集和這一節的標題寫。寫好的只是草稿，你採用了才會放進劇本。'
         : '不填就照大綱和這一場的標題寫。寫好的只是草稿，你採用了才會放進稿子。')
     if (answer)

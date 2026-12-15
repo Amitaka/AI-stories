@@ -199,6 +199,9 @@ class ProviderSettings:
             catalog = self.catalog.antigravity(self.executable(provider), refresh)
         elif provider['kind'] == 'grok-build':
             catalog = self.catalog.grok_build(self.executable(provider), refresh)
+        elif provider['kind'] == 'openai-compatible':
+            if self.key(provider) or provider.get('no_auth'):
+                catalog = self.catalog.api(provider.get('base_url') or '', self.key(provider), refresh)
         elif provider['kind'] == 'claude':
             # 別名指向哪一版由 CLI 版本決定（舊版 CLI 的 fable 會落到 5.1），
             # 所以清單用完整模型 ID，標示的版本才會和實際執行的一致。

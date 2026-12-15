@@ -19,11 +19,18 @@ export function openExport(desk: PublishDesk) {
   const run = async (lang: 'ja' | 'zh') => {
     out.textContent = lang === 'ja' ? `匯出中…場景的標題還沒有日文時，${character.name}會先譯標題，要等一下。` : '匯出中…'
     try {
-      const r = await api<{ folder: string, files: string[], missing: { title: string, state: string }[], untitled?: string[], submission?: string }>(`/works/${work.id}/export`, 'POST', { lang })
+      const r = await api<{ folder: string, files: string[], missing: { title: string, state: string }[], untitled?: string[], submission?: string, data?: { path: string, rows: Record<string, number>, undecided: number, copy?: string, copy_problem?: string } }>(`/works/${work.id}/export`, 'POST', { lang })
       const scenes = [...new Set(r.missing.map(m => m.title))]
       out.replaceChildren(
         h('p', { textContent: `匯出了 ${r.files.length} 個檔案，放在：` }),
         asWritten(h('p', { class: 'pre', textContent: r.folder })),
+        ...(r.data ? [h('p', { textContent: '給遊戲引擎讀的資料（JSON）放在：' }), asWritten(h('p', { class: 'pre', textContent: r.data.path })),
+          ...(r.data.copy ? [h('p', { textContent: '也寫進了遊戲專案：' }), asWritten(h('p', { class: 'pre', textContent: r.data.copy }))] : []),
+          ...(r.data.copy_problem ? [h('p', { class: 'panel-note warn', textContent: `遊戲專案那一份沒有寫成：${r.data.copy_problem}` })] : []),
+          h('p', { class: 'panel-note', textContent: Object.keys(r.data.rows).length
+            ? `讀到的表：${Object.entries(r.data.rows).map(([title, n]) => `${title} ${n} 行`).join('、')}。`
+              + (r.data.undecided ? `其中 ${r.data.undecided} 欄還寫著「（還沒定）」，照樣匯出。` : '')
+            : '各節還沒有照表的寫法寫的行（「- 名稱｜欄位：內容」），資料檔裡只有各節的文字。' })] : []),
         ...(r.submission ? [h('p', { textContent: '投稿資料另外放在：' }), asWritten(h('p', { class: 'pre', textContent: r.submission }))] : []),
         ...(lang === 'ja' && r.untitled?.length ? [h('p', { class: 'panel-note warn', textContent: `有 ${r.untitled.length} 場的標題這次沒有譯成日文，檔案裡先用中文標題：${r.untitled.slice(0, 8).join('、')}${r.untitled.length > 8 ? '…' : ''}。再匯出一次會重試。` })] : []),
         ...(r.missing.length ? [h('p', { class: 'panel-note warn', textContent: `有 ${r.missing.length} 段還沒有日文版本或中文改過還沒重譯，沒有放進日文稿。在這些場景：${scenes.slice(0, 8).join('、')}${scenes.length > 8 ? '…' : ''}。請她把那幾段唸過一次就會補上。` })] : []))
@@ -92,6 +99,29 @@ export function openExport(desk: PublishDesk) {
       out,
     ], [button('匯出中文稿', () => void run('zh'), '', '各節各一個純文字檔，另有整份合成一檔的版本'),
       button('投稿到 pixiv', () => void openPixiv(desk), '', `當成『クトゥルフ神話TRPG』的劇本投到 pixiv 小說：${character.name}把各節譯成日文，排成 pixiv 的本文與投稿資料`)])
+    return
+  }
+  if (work.kind === 'game') {
+    const place = h('input', { type: 'text', maxLength: 400, value: work.data_file ?? '', placeholder: 'D:\\MyGame\\data\\game_data.json' })
+    // A game's script is taken out as it is written: nothing reads it but whoever builds the game.
+    desk.dialog('匯出', [
+      h('p', { class: 'panel-note', textContent: '匯出兩樣東西：中文稿（各節各一個純文字檔，另有整份合成一檔的版本），和一份給遊戲引擎讀的 JSON：各節裡照表的寫法寫的每一行（數值、物品、階段、台詞）都轉成一筆資料，欄位名稱照稿子裡寫的。稿子改了再匯出一次就會換新。' }),
+      h('label', { class: 'desk-field' }, '遊戲專案裡的資料檔（可以不填）', place),
+      h('p', { class: 'panel-note', textContent: '填了以後，每次匯出也會把那份 JSON 直接寫到這個位置，遊戲重新執行就讀到新的內容。寫完整路徑，例如 D:\\MyGame\\data\\game_data.json；只填資料夾會用 game_data.json 當檔名。那個檔案每次都整份換掉，不要在裡面手改。' }),
+      out,
+    ], [button('匯出稿子與遊戲資料', async () => {
+      // Where the copy goes is kept with the work as he typed it, before anything is written.
+      if (place.value.trim() !== (work.data_file ?? '')) {
+        try {
+          work.data_file = (await api<{ data_file?: string }>(`/works/${work.id}`, 'PUT', { data_file: place.value.trim() })).data_file
+          place.value = work.data_file ?? ''
+        }
+        catch (e) {
+          return void (out.textContent = String((e as Error).message))
+        }
+      }
+      await run('zh')
+    }, 'primary')])
     return
   }
   const actions = []

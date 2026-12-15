@@ -21,7 +21,7 @@ import time
 import uuid
 from pathlib import Path
 
-from cowrite_store import COMPASS, SCENARIO, WorkError
+from cowrite_store import COMPASS, GAME, NOTES, SCENARIO, WorkError
 from discuss import Discussed
 from greetings import now_note
 from persona import card, mode_path, solo_system
@@ -36,7 +36,7 @@ from talk_memory import about_user
 from writing_memory import TO_TALK, split_about
 from cowrite_text import (ARC_LINE, AROUND, AT_MOST, AT_TAG, BEATS, BEAT_LINE, BOOKS_KEY, BOOK_BLURB, BOOK_FELT,
                           BOOK_NOTES, Busy, CATALOGUE, CATALOGUE_KEY, COMPASS_KEY, DESIGN_PAGE, DRAFT_BEFORE,
-                          DRAFT_TAIL, DRIFT, IDEA, IDEA_BIBLE, KEEP_TALK, LEADS, LENGTHS, LOOKUP_GRACE, LOOKUP_TAG,
+                          DRAFT_TAIL, DRIFT, GAME_KEY, IDEA, IDEA_BIBLE, KEEP_TALK, LEADS, LENGTHS, LOOKUP_GRACE, LOOKUP_TAG,
                           MEASURED, MEMORY_DEADLINE, MODE, NOTES_EVERY, NOTES_LIMIT, NOTE_FILES, OPEN_PART,
                           OUTLINE_PART, RECALL, RECENT_BOOKS, RECENT_HEAD, REFS_KEY, REVISE_BUDGET, ROW_FILES,
                           ROW_MOST, SCENARIO_KEY, SCENARIO_TEXT, SCENE_BUDGET, SHEET, SHORT_SLACK, SYNC_BIBLE,
@@ -435,13 +435,13 @@ class Cowrite(Pair, OpenQuestions, Japanese, BibleBuild, Publish, Tables):
         being designed (`whole`), else only what is settled. Returns the text of the story's
         heart, which she holds whole and so may propose to rewrite."""
         design = self.design(work)
-        if work.get('kind') == SCENARIO:
-            # A scenario has no length or beats: its heart and what each person in it knows and hides.
+        if work.get('kind') in NOTES:
+            # Notes have no length or beats: the heart, and the lines each person in them is kept by.
             core = {row['title']: row['body'] or (f'（還沒定）{row["hint"]}' if whole else '') for row in design['core']}
             if core := {**{k: v for k, v in core.items() if v}, **design['kept']}:
                 data['劇本的核心'] = core
             if whole and (ends := {a['name']: a['have'] for a in design['arcs'] if a['have']}):
-                data['登場人物的知道、隱瞞、態度'] = ends
+                data['登場人物的' + '、'.join(design['arc_fields'])] = ends
             return self.works.bible(work['id'], 'core.md')[:DESIGN_PAGE]
         meter = design['meter']
         so_far = (f'日文約 {meter["ja"]:,} 字（中文 {meter["zh"]:,} 字；'
@@ -473,9 +473,16 @@ class Cowrite(Pair, OpenQuestions, Japanese, BibleBuild, Publish, Tables):
         """A tabletop scenario is written to other rules than a story: they go into the prompt
         with the format a keeper's own scenario follows. `whole` adds what the scenario says so
         far, for a task that has no scene's worth of it in hand."""
+        skill = mode_path(self.cfg, MODE)
+        if work.get('kind') == GAME:
+            # A game's script has rules of its own and no table to be played at.
+            note = {'規則': skill.with_name('cowrite-game.md').read_text(encoding='utf-8')}
+            if whole and (text := self.works.scenario_text(work['id'])):
+                note['劇本目前的內容'] = text[:SCENARIO_TEXT] + ('\n（後面還有，這次沒有列出）' if len(text) > SCENARIO_TEXT else '')
+            data[GAME_KEY] = note
+            return
         if work.get('kind') != SCENARIO:
             return
-        skill = mode_path(self.cfg, MODE)
         note = {'探索者': players_note(work.get('players')), '規則': skill.with_name('cowrite-scenario.md').read_text(encoding='utf-8'),
                 '劇本的寫法（主持人自己寫劇本時的規格）': skill.with_name('trpg-scenario.md').read_text(encoding='utf-8')}
         if whole and (text := self.works.scenario_text(work['id'])):
@@ -599,7 +606,7 @@ class Cowrite(Pair, OpenQuestions, Japanese, BibleBuild, Publish, Tables):
                         continue
                     lines = parse_speech(reply, '你說的話', most=2 if task != 'say' else 3)
                     if task == 'revise':
-                        revised = parse_revision(reply, listed=work.get('kind') == SCENARIO)
+                        revised = parse_revision(reply, listed=work.get('kind') in NOTES)
                     elif task == 'say':
                         notes = (self.rewrites(work_id, reply, given) + parse_notes(reply, core=core_of(work)))[:2]
                         at = [i for i in dict.fromkeys(AT_TAG.findall(reply)) if i in known][:AT_MOST]
@@ -816,7 +823,7 @@ class Cowrite(Pair, OpenQuestions, Japanese, BibleBuild, Publish, Tables):
         try:
             work = self.works.get(work_id)
             design = self.design(work)
-            scenario = work.get('kind') == SCENARIO
+            scenario, game = work.get('kind') in NOTES, work.get('kind') == GAME
             if not (any(r['body'] for r in design['core']) or design['kept'] or any(a['have'] for a in design['arcs'])
                     or any(row['kind'] == 'entry' for row in design['line'])
                     or (scenario and self.works.scenario_text(work_id))):
@@ -848,7 +855,7 @@ class Cowrite(Pair, OpenQuestions, Japanese, BibleBuild, Publish, Tables):
                 data['之前檢查提過、他已經處理或決定不管的（不要換個說法再提）'] = before
             if notes := self.notes(work_id):
                 data['你的筆記'] = notes
-            data['本回合任務'] = TASKS['check_scenario' if scenario else 'check']
+            data['本回合任務'] = TASKS['check_game' if game else 'check_scenario' if scenario else 'check']
             deadline = time.monotonic() + WRITE_DEADLINE
             lines, cards, problem = None, [], ''
             for _ in range(2):
@@ -947,7 +954,7 @@ class Cowrite(Pair, OpenQuestions, Japanese, BibleBuild, Publish, Tables):
                         data['上一次的輸出不合格'] = f'{problem}。照這個任務的格式重寫。'
                     reply = self.ask('story', json.dumps(data, ensure_ascii=False), deadline, voiced=False)
                     lines = parse_speech(reply, '你說的話', most=2)
-                    texts = parse_draft(reply, listed=work.get('kind') == SCENARIO)
+                    texts = parse_draft(reply, listed=work.get('kind') in NOTES)
                     break
                 except Cancelled:
                     raise

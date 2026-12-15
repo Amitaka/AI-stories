@@ -21,6 +21,7 @@
 ## 測試
 
 - 伺服器：根目錄設 `PYTHONDONTWRITEBYTECODE=1`，執行 `Irodori-TTS/.venv/Scripts/python.exe -m unittest discover -s app/server/tests`；只跑一個檔案加 `-p "test_<名稱>.py"`。
-- 伺服器整套測試目前全數通過，沒有已知的失敗：跑出失敗就是這次改出來的，或是測試的斷言沒跟上程式（提示的句子多了一欄這類），兩種都當場修掉，不留著每次回報。
+- 伺服器整套測試目前全數通過，沒有已知的失敗：跑出失敗就是這次改出來的，或是測試的斷言沒跟上程式（提示的句子多了一欄這類），兩種都當場修掉，不留著每次回報。例外是清理暫存資料夾時偶發的錯誤（`WinError 32`、`WinError 145`，檔案被別的程序占用或資料夾還沒清空，出現在測試收尾刪 `Temp\tmp…` 的時候，每次落在不同的測試）：單獨重跑那一個測試會過，不算失敗。
+- 要對照改動前的結果時不用 `git stash`：播放器伺服器在執行時會隨時改寫書庫的檔案（`batches.json` 等），還原會失敗。照下一條前端的做法，用 `git archive HEAD` 把上一版解到暫存資料夾再跑。
 - 前端：在 `app/web` 執行 `node --test tests/*.test.mjs` 與 `npm run build`。
 - 前端測試已知的失敗見 [驗證狀態](status.md)；要確認某個失敗是不是這次改出來的，把上一版的 `src` 與 `tests` 用 `git archive HEAD app/web/src app/web/tests` 解到 `app/web` 底下的暫存資料夾再跑一次（放在 `app/web` 底下才找得到 `node_modules`），跑完刪掉。

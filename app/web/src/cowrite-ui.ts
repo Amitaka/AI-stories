@@ -27,9 +27,17 @@ export interface Ref { id: string, title: string, author: string, owner: string,
 /** A volume runs from its `first` scene up to the next volume's; `scenes` is how many that is. */
 export interface Volume { id: string, title: string, first: string, scenes: number }
 export interface Work { id: string, title: string, target: string[], scenes: SceneCard[], volumes: Volume[], sources: Source[], job?: Job, names?: boolean, open?: number, writer?: string,
-  /** `scenario`: a tabletop scenario, which goes to the 跑團 shelf. A story has no kind.
+  /** `scenario`: a tabletop scenario, which goes to the 跑團 shelf. `game`: the script of a game
+   *  told through its play. A story has no kind.
    *  `players`: how many investigators it is for, settled while it is written; a range when it is open. */
-  kind?: '' | 'scenario', players?: Seats }
+  kind?: '' | 'scenario' | 'game', players?: Seats,
+  /** A game's script: where in his game's project its data is written as well when it is exported. */
+  data_file?: string }
+
+/** Written as notes for whoever runs or builds it, a part a scene: a scenario or a game's script. */
+export const isNotes = (work?: { kind?: string } | null) => work?.kind === 'scenario' || work?.kind === 'game'
+/** What a work is, before its counts on a card. */
+export const kindWord = (kind?: string) => kind === 'scenario' ? '跑團劇本・' : kind === 'game' ? '遊戲劇本・' : ''
 
 export type Seats = { min: number, max: number }
 export const SEATS: [string, string][] = [['', '還沒決定'], ['1-1', '一位'], ['2-2', '兩位'], ['1-2', '一到兩位'],

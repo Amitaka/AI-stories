@@ -19,7 +19,7 @@ interface Profile {
 }
 interface ModelInfo {
   kind: string
-  models: { id: string, name: string, efforts: string[], default_effort: string, variants?: Record<string, string> }[]
+  models: { id: string, name: string, version?: string, efforts: string[], default_effort: string, variants?: Record<string, string> }[]
   default_model: string
   efforts: string[]
   source: string
@@ -308,8 +308,9 @@ export class AISettings {
   private renderModelControls(p: Profile, info?: ModelInfo) {
     const models = info?.models ?? []
     const match = (model: string) => models.find(m => m.id === model || Object.values(m.variants ?? {}).includes(model))
+    const version = (model: string) => { const v = match(model)?.version; return v ? `（${v} 版）` : '' }
     const datalist = this.get<HTMLDataListElement>('ai-model-options')
-    datalist.replaceChildren(...models.map(m => new Option(m.name, m.id)))
+    datalist.replaceChildren(...models.map(m => new Option(m.name + version(m.id), m.id)))
     for (const [id, field, input, effortField] of [
       ['ai-model-choice', 'model', 'ai-model', 'reasoning_effort'],
       ['ai-talk-model-choice', 'talk_model', 'ai-talk-model', 'talk_reasoning_effort'],
@@ -317,8 +318,9 @@ export class AISettings {
       const choice = this.root.querySelector<HTMLSelectElement>(`#${id}`)
       if (!choice) continue
       choice.replaceChildren(new Option(field === 'talk_model' ? '沿用上方模型'
+        : p.kind === 'openai-compatible' ? '尚未選擇'
         : info?.default_model ? `工具預設（${info.default_model}）` : '工具預設', ''),
-        ...models.map(m => new Option(`${m.name} · ${m.id}`, m.id)), new Option('手動指定模型 ID', '__custom__'))
+        ...models.map(m => new Option(`${m.name}${version(m.id)} · ${m.id}`, m.id)), new Option('手動指定模型 ID', '__custom__'))
       choice.value = !p[field] ? '' : match(p[field]!)?.id || '__custom__'
       choice.onchange = () => {
         if (choice.value === '__custom__') { this.get<HTMLInputElement>(input).focus(); return }
@@ -368,7 +370,7 @@ export class AISettings {
         const invalid = effort && (!row.efforts.includes(effort) || (fixed && effort !== fixed))
         return `${row.variants?.[effort || ''] || model} · ${!row.efforts.length && !effort ? '強度不可調' : effortName(effort || '')}${invalid ? '（強度不相容，請調整）' : ''}`
       }
-      return `${model || '工具預設（尚未回報模型名稱）'} · ${effortName(effort || row?.default_effort || '')}`
+      return `${model ? model + version(model) : '工具預設（尚未回報模型名稱）'} · ${effortName(effort || row?.default_effort || '')}`
     }
     this.get('ai-effective').replaceChildren(...[
       `點故事：${effective(baseModel, p.reasoning_effort)}`,

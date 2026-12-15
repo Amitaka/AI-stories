@@ -9,7 +9,7 @@ import re
 import uuid
 
 import cowrite_pixiv
-from cowrite_store import AI_TAGS, CATCH_MOST, GENRES, RATINGS, SCENARIO, TAG_MOST, TAGS_MOST
+from cowrite_store import AI_TAGS, CATCH_MOST, GAME, GENRES, RATINGS, SCENARIO, TAG_MOST, TAGS_MOST
 from reply_format import CHINESE_ONLY, LATIN, check_spoken, validate_spoken
 
 log = logging.getLogger('cowrite')
@@ -90,9 +90,15 @@ ARC = ('想要', '謊言', '真相')
 SCENARIO_CORE = (('真相', '實際發生了什麼、是誰或什麼造成的、它想要什麼、放著不管會怎樣'),
                  ('危險', '探索者會碰上什麼真正的危險，以及憑觀察與判斷能平安離開的路'))
 SCENARIO_ARC = ('知道', '隱瞞', '態度')
+# A game told through its play: how a round of it goes and what it is really about, and for
+# each person what she wants, what she hides and how she changes as the stages pass.
+GAME_CORE = (('玩法', '一輪對峙怎麼進行、玩家能做什麼、靠哪些數值分勝負'),
+             ('真相', '對手是誰、這個地方是怎麼回事、玩家玩到最後會明白什麼'))
+GAME_ARC = ('想要', '隱瞞', '轉變')
 ARC_LINE = {fields: re.compile(r'^[\s\-・*]*(' + '|'.join(fields) + r')[ \t]*[：:][ \t]*(\S.*?)[ \t]*$', re.M)
-            for fields in (ARC, SCENARIO_ARC)}
+            for fields in (ARC, SCENARIO_ARC, GAME_ARC)}
 SCENARIO_KEY = '這部作品是跑團劇本'
+GAME_KEY = '這部作品是遊戲劇本'
 SCENARIO_TEXT = 30000
 # The least a scenario has to say before it goes to a table.
 SCENARIO_LEAST = 400
@@ -143,11 +149,11 @@ def players_note(players) -> str:
 
 
 def core_of(work: dict) -> tuple:
-    return SCENARIO_CORE if work.get('kind') == SCENARIO else CORE
+    return {SCENARIO: SCENARIO_CORE, GAME: GAME_CORE}.get(work.get('kind'), CORE)
 
 
 def arc_of(work: dict) -> tuple:
-    return SCENARIO_ARC if work.get('kind') == SCENARIO else ARC
+    return {SCENARIO: SCENARIO_ARC, GAME: GAME_ARC}.get(work.get('kind'), ARC)
 
 
 # The beat an entry of the outline carries, on a line of its own (`節拍：中點`).
@@ -287,6 +293,7 @@ TASKS = {
     'apart': '這一次是「兩人各寫一版」：桌邊的另一位也在寫同一件事，你們互相看不到，見「兩人各寫一版」。',
     'sync': '對照設定集：把「這一場的正文」和「設定集目前記下的」比對。照「任務：對照設定集」先說話，再用 <note> 與 <fix> 提出要記下、要改掉的。',
     'check_scenario': '檢查劇本：把「劇本目前的內容」和設定集對一遍，找出照這樣上桌會讓團跑不下去的地方。照「這部作品是跑團劇本」的「檢查」先說話，有才用 <note file="open"> 提出；沒有就說可以上桌了，一個 <note> 都不寫。',
+    'check_game': '檢查遊戲劇本：把「劇本目前的內容」和設定集對一遍，找出照這樣做出來玩家會玩不下去、或做的人照著做會前後矛盾的地方。照「這部作品是遊戲劇本」的「檢查」先說話，有才用 <note file="open"> 提出；沒有就一個 <note> 都不寫，照那裡說的講已經寫的對不對得上、離做得出來還差什麼。',
     'review_play': '檢討一團：「這一團」是照這份劇本實際跑完的一團。照「這部作品是跑團劇本」的「檢討跑完的一團」，拿它對照「劇本目前的內容」先說話，'
                    '紀錄裡指得出根據的事才用 <note file="open"> 提出；這一團跑得順就說照這樣沒問題，一個 <note> 都不寫。',
     'check': '檢查結構：把「故事核心」、主要角色的想要／謊言／真相、大綱和「篇幅與節拍」對一遍，找出對不上的地方。照「任務：檢查結構」先說話，再用 <note file="open"> 提出。',

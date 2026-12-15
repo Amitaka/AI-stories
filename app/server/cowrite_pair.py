@@ -14,7 +14,7 @@ from persona import card, pair_system
 from provider_runner import Cancelled, speak_once
 from talk_memory import about_user
 from cowrite_text import (Busy, CONCEDE_TAG, DEBATE_CARDS, HEARD_KEY, IDEA, LOOKUP_GRACE, MODE, RECALL, REVISE_BUDGET,
-                          SCENARIO_KEY, TALK_DEADLINE, TASKS, WRITE_DEADLINE, core_of, log, parse_draft, parse_notes,
+                          GAME_KEY, SCENARIO_KEY, TALK_DEADLINE, TASKS, WRITE_DEADLINE, core_of, log, parse_draft, parse_notes,
                           parse_revision, parse_speech)
 
 
@@ -177,7 +177,7 @@ class Pair:
                     looked, tries, deadline = True, tries - 1, deadline + LOOKUP_GRACE
                     continue
                 return (parse_speech(reply, '你說的話', most=2),
-                        (parse_revision if task == 'revise' else parse_draft)(reply, listed=SCENARIO_KEY in data))
+                        (parse_revision if task == 'revise' else parse_draft)(reply, listed=SCENARIO_KEY in data or GAME_KEY in data))
             except Cancelled:
                 halted.set()
             except Exception as exc:

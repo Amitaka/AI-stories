@@ -15,6 +15,7 @@ import type { AutoTrpgPanel } from './autotrpg'
 import { saveSettings, settings } from './settings'
 import { loadWishes, onWishes, removeWish, wishRequest, wishes } from './wishlist'
 import { loadBooklist, renderBooklist } from './booklist'
+import { kindWord } from './cowrite-ui'
 
 export interface StoryCard {
   id: string
@@ -292,7 +293,7 @@ async function renderDeskCard() {
     const name = document.createElement('strong')
     name.textContent = w.title
     const info = document.createElement('span')
-    info.textContent = `${w.kind === 'scenario' ? '跑團劇本・' : ''}${w.volumes > 1 ? `${w.volumes} 卷・` : ''}${w.scenes} 個場景・${w.paragraphs} 段${w.target.includes('ja') ? `・日文版本 ${w.translated} 段` : ''}`
+    info.textContent = `${kindWord(w.kind)}${w.volumes > 1 ? `${w.volumes} 卷・` : ''}${w.scenes} 個場景・${w.paragraphs} 段${w.target.includes('ja') ? `・日文版本 ${w.translated} 段` : ''}`
     const when = document.createElement('small')
     when.textContent = `上次動它：${w.updated.slice(0, 16)}`
     b.append(name, info, when)

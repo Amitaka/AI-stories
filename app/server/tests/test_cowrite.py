@@ -1556,6 +1556,62 @@ class CowriteTests(unittest.TestCase):
         # A story is not a scenario.
         self.assertEqual(self.client.post(f'{self.api}/works/{self.work}/table').status_code, 400)
 
+    def test_a_game_script_is_written_to_its_own_rules_and_stays_off_the_table(self):
+        made = self.client.post(f'{self.api}/works', json={'title': '地獄酒吧', 'kind': 'game'}).json()
+        url = f'{self.api}/works/{made["id"]}'
+        work = self.client.get(url).json()
+        self.assertEqual((work['kind'], work['target'], [s['title'] for s in work['scenes']]),
+                         ('game', ['zh'], ['玩法核心', '登場人物', '箱庭', '物品與能力', '進度鏈', '插入場景', '台詞', '結局']))
+        # Its heart is how a round goes and what it is about; a person is what she wants, hides and turns into.
+        design = self.client.get(f'{url}/design').json()
+        self.assertEqual(([r['title'] for r in design['core']], design['arc_fields']), (['玩法', '真相'], ['想要', '隱瞞', '轉變']))
+        self.client.put(f'{url}/design/row', json={'file': 'core', 'title': '玩法', 'text': '輪流喝，先倒的輸。'}).raise_for_status()
+        self.assertEqual(self.client.put(f'{url}/design/row', json={'file': 'core', 'title': '危險', 'text': '不行'}).status_code, 400)
+        # A draft of a part is notes: a row of a table is a line, and no heading.
+        scene = work['scenes'][3]['id']
+        body = ['- 舊懷錶｜地點：吧台後面｜開放：第二階段｜效果：酒量 +2｜透露：' + '錶蓋裡刻著名字。' * 40 + '｜對手：不笑了']
+        self.replies['起草'] = SPEECH + '\n\n<draft>\n' + body[0] + '\n</draft>'
+        self.assertEqual(self.client.post(f'{url}/scenes/{scene}/say', json={'task': 'draft'}).json()['texts'], body)
+        sent = json.loads(self.asked('起草')[-1][2])
+        self.assertIn('作品是遊戲劇本時', sent['這部作品是遊戲劇本']['規則'])
+        self.assertNotIn('這部作品是跑團劇本', sent)
+        self.assertEqual(sent['劇本的核心'], {'玩法': '輪流喝，先倒的輸。'})
+        self.client.post(f'{url}/scenes/{scene}/edit', json={'op': 'append', 'texts': body, 'hers': True}).raise_for_status()
+        # Checked as a game, with all of it in hand.
+        self.replies['檢查遊戲劇本'] = SPEECH + '\n\n<note file="open" title="懷錶拿不到" part="物品與能力">酒窖太晚開。</note>'
+        checked = self.client.post(f'{url}/idea/say', json={'task': 'check'}).json()
+        self.assertEqual([(n['title'], n.get('scene')) for n in checked['notes']], [('懷錶拿不到', scene)])
+        self.assertIn('## 物品與能力\n- 舊懷錶', json.loads(self.asked('檢查遊戲劇本')[-1][2])['這部作品是遊戲劇本']['劇本目前的內容'])
+        # No investigators, no table, no pixiv.
+        self.assertEqual(self.client.put(url, json={'players': {'min': 1, 'max': 1}}).status_code, 400)
+        self.assertEqual(self.client.post(f'{url}/table').status_code, 400)
+        self.assertEqual(self.client.get(f'{url}/pixiv').status_code, 400)
+        # It goes out as data for the engine too: a row of a table is a name and its fields, the rest is notes.
+        lines = work['scenes'][6]['id']
+        self.client.post(f'{url}/scenes/{lines}/edit', json={'op': 'append', 'texts': [
+            '台詞照事件排。', '- 玩家贏一輪｜階段：第一階段｜條件：無｜誰：女老闆｜台詞：再來一杯？',
+            '- 玩家贏一輪｜階段：第二階段｜條件：（還沒定）｜誰：女老闆｜台詞：你從哪裡拿到的：那個。', '- 只是一條筆記']}).raise_for_status()
+        out = self.client.post(f'{url}/export', json={'lang': 'zh'}).json()
+        self.assertEqual((out['data']['rows'], out['data']['undecided']), ({'物品與能力': 1, '台詞': 2}, 1))
+        data = json.loads(Path(out['data']['path']).read_text(encoding='utf-8'))
+        self.assertEqual((data['title'], [s['title'] for s in data['sections']][6], data['sections'][6]['notes']), ('地獄酒吧', '台詞', ['台詞照事件排。', '- 只是一條筆記']))
+        self.assertEqual(data['sections'][6]['rows'][1], {'name': '玩家贏一輪', 'fields': {'階段': '第二階段', '條件': '（還沒定）', '誰': '女老闆', '台詞': '你從哪裡拿到的：那個。'}})
+        self.assertEqual(data['sections'][3]['rows'][0]['fields']['效果'], '酒量 +2')
+        # Given a place in his game's project, the data is written there as well each time; a folder alone gets a file name.
+        project = Path(self.ctx.library.root.parent.parent)
+        self.assertEqual(self.client.put(url, json={'data_file': 'data/game.json'}).status_code, 400)
+        self.assertEqual(self.client.put(url, json={'data_file': str(project / 'none' / 'game.json')}).status_code, 400)
+        self.assertEqual(self.client.put(url, json={'data_file': str(project / 'game.txt')}).status_code, 400)
+        self.assertEqual(self.client.put(url, json={'data_file': f'"{project}"'}).json()['data_file'], str(project / 'game_data.json'))
+        out = self.client.post(f'{url}/export', json={'lang': 'zh'}).json()
+        self.assertEqual((out['data']['copy'], 'text' in out['data']), (str(project / 'game_data.json'), False))
+        self.assertEqual(json.loads((project / 'game_data.json').read_text(encoding='utf-8')), data)
+        self.assertNotIn('data_file', self.client.put(url, json={'data_file': ''}).json())
+        self.assertNotIn('copy', self.client.post(f'{url}/export', json={'lang': 'zh'}).json()['data'])
+        self.assertEqual(self.client.put(f'{self.api}/works/{self.work}', json={'data_file': str(project)}).status_code, 400)
+        # A story goes out as before, with no data.
+        self.assertNotIn('data', self.client.post(f'{self.api}/works/{self.work}/export', json={'lang': 'zh'}).json())
+
     def test_a_scenario_goes_out_in_japanese_for_pixiv(self):
         made = self.client.post(f'{self.api}/works', json={'title': '霧之館', 'kind': 'scenario'}).json()
         url = f'{self.api}/works/{made["id"]}'

@@ -1315,10 +1315,12 @@ class DiscussTests(unittest.TestCase):
             impressions.download('https://novelcom.syosetu.com/novelreview/list/ncode/3306263/')
         data = impressions.parse(COMMENTS)
         self.assertEqual((data['title'], data['ncode'], data['page'], data['pages']), ('愚痴の本', 'n6593ms', 1, 7))
-        self.assertEqual(data['comments'], [{'when': '2026-10-30', 'text': 'そりゃそうだ'},
-                                            {'when': '2026-09-21', 'text': '同意です。\n\n<b>推敲しろ！'}])
+        self.assertEqual(data['comments'], [{'who': 'someone', 'when': '2026-10-30', 'text': 'そりゃそうだ'},
+                                            {'who': '', 'when': '2026-09-21', 'text': '同意です。\n\n<b>推敲しろ！'}])
         self.assertIn('（後面省略）', impressions.render([{**data, 'comments': [{'when': '', 'text': 'あ' * 900}]}]))
         self.assertIn('共 7 頁，新的在前；這裡是第 1 頁。', impressions.render([data]))
+        self.assertIn('### 留言 1（留言者：someone）（2026-10-30）\nそりゃそうだ', impressions.render([data]))
+        self.assertIn('### 留言 2（2026-09-21）', impressions.render([data]))
         self.assertIn('這裡是第 2 頁到第 3 頁', impressions.render([{**data, 'page': 2}, {**data, 'page': 3}]))
         book = self.opened()
         with patch.object(impressions, 'download', return_value=COMMENTS) as download, patch.object(impressions, 'PACE', 0), \
@@ -1329,7 +1331,7 @@ class DiscussTests(unittest.TestCase):
             prompt = book._prompt(f'大家怎麼看？{url}')
             self.assertIn('## 使用者貼來的讀者留言', prompt)
             self.assertIn('《愚痴の本》。留言區共 7 頁，新的在前；這裡是全部 7 頁。', prompt)
-            self.assertIn('（第 7 頁）\n\n### 留言 13（2026-10-30）', prompt)
+            self.assertIn('（第 7 頁）\n\n### 留言 13（留言者：someone）（2026-10-30）', prompt)
             self.assertEqual(download.call_args.args[0], url + '?p=7')
             self.assertIn('就是你們正在聊的這本書的原作', impressions.render([data], 'n6593ms'))
             self.assertIn('不是你們正在聊的這本書', impressions.render([data], 'n0001aa'))
@@ -1345,7 +1347,7 @@ class DiscussTests(unittest.TestCase):
             book._request_provider = provider
             with patch.object(ProviderRunner, 'complete', return_value=OPENING) as complete:
                 book._run_provider('還有呢', provider)
-            self.assertIn('### 留言 1（2026-10-30）', complete.call_args.args[0])
+            self.assertIn('### 留言 1（留言者：someone）（2026-10-30）', complete.call_args.args[0])
             self.assertEqual(download.call_count, 7)
         # A page that cannot be read is admitted, not guessed at, and is not kept.
         book.session_id, book.busy, book._request_provider = 'keep', False, None
@@ -1401,16 +1403,19 @@ class DiscussTests(unittest.TestCase):
                     + json.dumps({'props': {'pageProps': {'__APOLLO_STATE__': state}}}) + '</script></html>')
         reviews = page({'Work:123': {'title': '竜の本', 'textualWorkReviews({"first":20})': {'nodes': [
             {'__ref': 'TextualWorkReview:1'}, {'__ref': 'TextualWorkReview:2'}]}},
-            'TextualWorkReview:1': {'title': '序盤でやめないで', 'body': '少しずつ幸せになる。', 'textualCreatedAt': '2025-03-20T01:00:00Z',
+            'UserAccount:4': {'name': 'deyu', 'activityName': '優姫'}, 'UserAccount:6': {'name': 'kaede'},
+            'TextualWorkReview:1': {'reviewerUser': {'__ref': 'UserAccount:4'}, 'title': '序盤でやめないで', 'body': '少しずつ幸せになる。', 'textualCreatedAt': '2025-03-20T01:00:00Z',
                                     'isSpoiler': True},
             'TextualWorkReview:2': {'title': '', 'body': ''}})
         comments = page({'Work:123': {'episodeComments({"first":100})': {'nodes': [{'__ref': 'EpisodeComment:9'}]}},
                          'EmptyEpisode:5': {'title': '第61話　旅'},
-                         'EpisodeComment:9': {'episodeUnion': {'__ref': 'EmptyEpisode:5'}, 'body': 'いい関係だなあ',
+                         'UserAccount:6': {'name': 'kaede'},
+                         'EpisodeComment:9': {'author': {'__ref': 'UserAccount:6'}, 'episodeUnion': {'__ref': 'EmptyEpisode:5'}, 'body': 'いい関係だなあ',
                                               'replyBody': 'ありがとうございます', 'createdAt': '2026-11-15T23:19:21Z'}})
         data = impressions.parse_kakuyomu('123', reviews, comments)
-        self.assertEqual(data['reviews'], [{'title': '序盤でやめないで', 'text': '少しずつ幸せになる。', 'when': '2025-03-20', 'spoiler': True}])
-        self.assertEqual(data['comments'], [{'episode': '第61話　旅', 'text': 'いい関係だなあ', 'reply': 'ありがとうございます',
+        self.assertEqual(data['reviews'], [{'who': '優姫', 'title': '序盤でやめないで', 'text': '少しずつ幸せになる。',
+                                            'when': '2025-03-20', 'spoiler': True}])
+        self.assertEqual(data['comments'], [{'who': 'kaede', 'episode': '第61話　旅', 'text': 'いい関係だなあ', 'reply': 'ありがとうございます',
                                              'when': '2026-11-15'}])
         with patch.object(impressions, 'download', side_effect=[reviews, comments]) as download, patch.object(impressions, 'PACE', 0):
             text, own = impressions.read('https://kakuyomu.jp/works/123', {'kind': 'kakuyomu', 'source': {'work_id': '123'}})
@@ -1418,8 +1423,8 @@ class DiscussTests(unittest.TestCase):
                          ['https://kakuyomu.jp/works/123/reviews', 'https://kakuyomu.jp/works/123/comments'])
         self.assertTrue(own)
         self.assertIn('《竜の本》，就是你們正在聊的這本書的原作', text)
-        self.assertIn('### 評論 1（2025-03-20）（評論者標了有劇透）\n序盤でやめないで\n少しずつ幸せになる。', text)
-        self.assertIn('### 留言 1（第61話　旅）（2026-11-15）\nいい関係だなあ\n（作者回覆：ありがとうございます）', text)
+        self.assertIn('### 評論 1（評論者：優姫）（2025-03-20）（評論者標了有劇透）\n序盤でやめないで\n少しずつ幸せになる。', text)
+        self.assertIn('### 留言 1（留言者：kaede）（第61話　旅）（2026-11-15）\nいい関係だなあ\n（作者回覆：ありがとうございます）', text)
         # The comments page failing leaves the reviews; another work is said to be another.
         with patch.object(impressions, 'download', side_effect=[reviews, RuntimeError('網站回應 503')]), \
                 patch.object(impressions, 'PACE', 0), patch('impressions.log'):
@@ -1464,8 +1469,8 @@ class DiscussTests(unittest.TestCase):
         }
         data = impressions.parse_blog_post(pages[post.format(1)], '94614')
         self.assertEqual((data['title'], data['when'], data['comment_total']), ('『黒衣の王女』完結しました', '2015-01-21 21:00', 2))
-        self.assertEqual(data['comments'], [{'when': '2015-01-22 22:50', 'text': 'ありがとうございます。', 'by_author': True},
-                                            {'when': '2015-01-22 19:04', 'text': '完結おめでとうございます。\n泣きました。', 'by_author': False}])
+        self.assertEqual(data['comments'], [{'who': '時満', 'when': '2015-01-22 22:50', 'text': 'ありがとうございます。', 'by_author': True},
+                                            {'who': 'Arpège', 'when': '2015-01-22 19:04', 'text': '完結おめでとうございます。\n泣きました。', 'by_author': False}])
         meta = {'kind': 'syosetu', 'source': {'ncode': 'n7339cl', 'title': '黒衣の王女', 'author': '時満'}}
         with patch.object(impressions, 'download', side_effect=pages.__getitem__) as download, patch.object(impressions, 'PACE', 0):
             text, own = impressions.read(impressions.reports_link(meta), meta)
@@ -1478,9 +1483,8 @@ class DiscussTests(unittest.TestCase):
         self.assertIn('- 2019-09-13〈アルマ子爵　第二章完結〉\n- 2015-01-21〈『黒衣の王女』完結しました〉（全文在下面）（底下有 2 則讀者留言）', text)
         self.assertLess(text.index('〈今回受けた誤字報告について。〉（2021-05-01 10:25）'), text.index('〈『黒衣の王女』完結しました〉（2015-01-21 21:00）'))
         self.assertNotIn('第二章が終わりました', text)
-        self.assertIn('#### 這篇底下的留言（共 2 則，舊的在前）\n\n讀者（2015-01-22 19:04）：完結おめでとうございます。\n泣きました。\n\n'
+        self.assertIn('#### 這篇底下的留言（共 2 則，舊的在前）\n\n讀者 Arpège（2015-01-22 19:04）：完結おめでとうございます。\n泣きました。\n\n'
                       '作者回覆（2015-01-22 22:50）：ありがとうございます。', text)
-        self.assertNotIn('Arpège', text)
         self.assertNotIn('ブロックする', text)
         # One pasted post is that post alone; another author is said to be another.
         with patch.object(impressions, 'download', side_effect=pages.__getitem__), patch.object(impressions, 'PACE', 0):
@@ -1519,7 +1523,7 @@ class DiscussTests(unittest.TestCase):
         self.assertIn('來源是カクヨム的近況ノート。共 3 篇，新的在前；有全文的是提到《旗本改革男 ～令和のサラリーマン～》的 1 篇', text)
         self.assertIn('- 2026-08-10〈記念SS〉（サポーター限定，看不到內容）', text)
         self.assertIn('### 〈コミカライズ決定〉（2026-01-09）\n拙作「旗本改革男」が漫画になります。\n\n#### 這篇底下的留言（共 2 則，舊的在前）', text)
-        self.assertIn('讀者（2026-01-10）：おめでとうございます\n\n作者回覆（2026-01-11）：ありがとうございます', text)
+        self.assertIn('讀者 reader（2026-01-10）：おめでとうございます\n\n作者回覆（2026-01-11）：ありがとうございます', text)
         self.assertNotIn('明日は休みます', text)
         # A pasted post for supporters only is admitted as unreadable.
         with patch.object(impressions, 'download', side_effect=pages.__getitem__), self.assertRaisesRegex(RuntimeError, 'サポーター限定'):

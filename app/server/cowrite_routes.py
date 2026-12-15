@@ -61,7 +61,8 @@ def register(desk, app):
     @app.put('/api/cowrite/works/{work_id}')
     def update_work(work_id: str, body: dict = Body(...)):
         return guard(lambda: works.update(work_id, title=body.get('title'), target=body.get('target'),
-                                          length=body.get('length'), players=body.get('players')))
+                                          length=body.get('length'), players=body.get('players'),
+                                          data_file=body.get('data_file')))
 
     @app.delete('/api/cowrite/works/{work_id}')
     def delete_work(work_id: str):

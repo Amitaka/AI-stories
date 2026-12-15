@@ -25,14 +25,21 @@ from storage import atomic_json, atomic_write
 BIBLE_FILES = ('summary.md', 'characters.md', 'world.md', 'timeline.md', 'outline.md', 'open.md', 'core.md', 'beats.md')
 # How long the story is meant to be: which beat sheet it is planned on. '' while he has not said.
 LENGTHS = ('', 'long', 'short')
-# What a work is: a story (no `kind`), or a tabletop scenario that goes to the 跑團 shelf.
+# What a work is: a story (no `kind`), a tabletop scenario that goes to the 跑團 shelf, or the
+# script of a game told through its play. The last two are written as notes: one text in
+# Chinese, a part a scene, with no length to hold it to.
 SCENARIO = 'scenario'
+GAME = 'game'
+NOTES = (SCENARIO, GAME)
 PLAYERS_MOST = 6
 # What checks have brought up, kept so that the next one does not go over it again.
 RAISED_MOST = 40
 RAISED_CHARS = 160
 # A scenario starts with a blank scene for each part of trpg-scenario.md's format.
 SCENARIO_PARTS = ('給玩家的導入', '真相', '登場人物', '場景', '線索鏈', '結局', '主持提醒')
+# A game's script starts with the parts cowrite-game.md gives it.
+GAME_PARTS = ('玩法核心', '登場人物', '箱庭', '物品與能力', '進度鏈', '插入場景', '台詞', '結局')
+PARTS = {SCENARIO: SCENARIO_PARTS, GAME: GAME_PARTS}
 VERSIONS = 10
 MAX_SOURCE_BYTES = 20 * 1024 * 1024
 
@@ -236,6 +243,47 @@ def _target(target: list[str]) -> list[str]:
     if not isinstance(target, list) or not target or any(lang not in ('ja', 'zh') for lang in target):
         raise WorkError('日文稿和中文稿至少要選一種。')
     return [lang for lang in ('ja', 'zh') if lang in target]
+
+
+# A row of one of a game script's tables: `- name｜field：what｜field：what`.
+_ROW_MARK = re.compile(r'^[-・*][ \t]*')
+_ROW_CELL = re.compile(r'^([^：:｜|]{1,20})[ \t]*[：:][ \t]*(.*)$')
+UNDECIDED = '（還沒定）'
+
+
+def game_rows(lines: list[str]) -> tuple[list[dict], list[str]]:
+    """The lines of a part of a game's script -> the rows of its tables as the engine reads them
+    (`name`, and `fields` by the names the script gives them), and the lines that are no row."""
+    rows, notes = [], []
+    for line in lines:
+        text = line.strip()
+        cells = [cell.strip() for cell in re.split(r'[｜|]', _ROW_MARK.sub('', text))]
+        found = [_ROW_CELL.match(cell) for cell in cells[1:]]
+        if _ROW_MARK.match(text) and cells[0] and found and all(found) and len({m[1].strip() for m in found}) == len(found):
+            rows.append({'name': cells[0], 'fields': {m[1].strip(): m[2].strip() for m in found}})
+        elif text:
+            notes.append(text)
+    return rows, notes
+
+
+def _data_file(value) -> str:
+    """Where a game's data is written besides the work's own folder: a .json file in a folder
+    that is there (his game's project). A folder given alone gets a file name. '' is nowhere."""
+    text = str(value or '').strip().strip('"').strip()
+    if not text:
+        return ''
+    if len(text) > 400:
+        raise WorkError('資料檔的位置太長。')
+    path = Path(text)
+    if not path.is_absolute():
+        raise WorkError('資料檔的位置要寫完整路徑（例如 D:\\MyGame\\data\\game_data.json）。')
+    if path.is_dir():
+        path = path / 'game_data.json'
+    if path.suffix.lower() != '.json':
+        raise WorkError('資料檔的檔名要以 .json 結尾；只給資料夾的話會用 game_data.json。')
+    if not path.parent.is_dir():
+        raise WorkError(f'找不到這個資料夾：{path.parent}')
+    return str(path)
 
 
 def _players(value) -> dict:
@@ -524,10 +572,10 @@ class Works:
             return sorted(rows, key=lambda row: row['updated'], reverse=True)
 
     def create(self, title: str, target: list[str], length: str = '', kind: str = '') -> dict:
-        if kind not in ('', SCENARIO):
-            raise WorkError('要寫的只能是故事或跑團劇本。')
+        if kind not in ('', *NOTES):
+            raise WorkError('要寫的只能是故事、跑團劇本或遊戲劇本。')
         if kind:
-            # A scenario is read by the keeper as it is written: Chinese, and no length to hold it to.
+            # Notes are read as they are written: Chinese, and no length to hold them to.
             target, length = ['zh'], ''
         title, target, length = _stripped(title, '書名', 80), _target(target), _length(length)
         with self.lock:
@@ -551,7 +599,7 @@ class Works:
                 for name in ('source', 'scenes', 'bible', 'export', 'refs'):
                     (folder / name).mkdir()
                 files = list(self._start_refs(folder, work))
-                for part in SCENARIO_PARTS if kind else ():
+                for part in PARTS.get(kind, ()):
                     ident = _next_scene(work)
                     work['scenes'].append(ident)
                     files.append((self._scene_path(folder, ident), _new_scene(ident, part, '')))
@@ -573,9 +621,16 @@ class Works:
             return {**work, 'scenes': self._scene_cards(folder, work), 'volumes': _volume_view(work)}
 
     def update(self, work_id: str, *, title: str | None = None, target: list[str] | None = None,
-               length: str | None = None, writer: str | None = None, players=None) -> dict:
+               length: str | None = None, writer: str | None = None, players=None, data_file=None) -> dict:
         with self.lock:
             folder, work = self._work(work_id)
+            if data_file is not None:
+                # Where the engine reads a game's data from: written there too each time it is exported.
+                if work.get('kind') != GAME:
+                    raise WorkError('只有遊戲劇本有給引擎讀的資料檔。')
+                work.pop('data_file', None)
+                if place := _data_file(data_file):
+                    work['data_file'] = place
             if players is not None:
                 # How many investigators a scenario is for is settled while it is written, and may
                 # be a range; an empty one takes the decision back.
@@ -1668,6 +1723,19 @@ class Works:
                         title = '_' + title
                     content = '\n\n\n'.join(all_scenes) + ('\n' if all_scenes else '')
                     combined.append((self._path(exports, title + '.txt'), content))
+                # A game's script goes out as data as well: the rows of its tables, for the engine to read.
+                data = None
+                if lang == 'zh' and work.get('kind') == GAME:
+                    sections = []
+                    for ident in work['scenes']:
+                        scene = self._read_scene(folder, work, ident)
+                        rows, notes = game_rows([p['zh'] for p in scene['paragraphs']])
+                        sections.append({'title': scene['title'], 'rows': rows, 'notes': notes})
+                    data = {'path': self._path(exports, title + '.json'),
+                            'rows': {s['title']: len(s['rows']) for s in sections if s['rows']},
+                            'undecided': sum(UNDECIDED in value for s in sections for row in s['rows'] for value in row['fields'].values())}
+                    data['text'] = json.dumps({'title': work['title'], 'sections': sections}, ensure_ascii=False, indent=1) + '\n'
+                    combined.append((data['path'], data['text']))
                 # What the posting form asks for goes out beside the Japanese manuscript.
                 sheet = self.submission(work_id) if lang == 'ja' else None
                 if sheet:
@@ -1685,5 +1753,15 @@ class Works:
                     if backup.exists():
                         backup.replace(output)
                     raise
+            if data:
+                # The copy in his game's project: the export stands without it, and says why it is missing.
+                text, place = data.pop('text'), work.get('data_file')
+                if place:
+                    try:
+                        atomic_write(Path(place), text)
+                        data['copy'] = place
+                    except OSError as exc:
+                        data['copy_problem'] = f'{place} 寫不進去：{exc.strerror or exc}'
             return {'folder': str(output), 'files': files, 'missing': missing, 'untitled': untitled,
-                    'submission': str(self._path(exports, SUBMISSION_FILE)) if sheet else ''}
+                    'submission': str(self._path(exports, SUBMISSION_FILE)) if sheet else '',
+                    **({'data': {**data, 'path': str(data['path'])}} if data else {})}
