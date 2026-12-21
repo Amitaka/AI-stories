@@ -398,8 +398,7 @@
     },
     {
       "name": "eye_r",
-      "bone": "head",
-      "attachment": "eye_r_idle_open"
+      "bone": "head"
     },
     {
       "name": "brow_left",
@@ -412,39 +411,43 @@
       "attachment": "brow_right_idle"
     },
     {
-      "name": "psd_5_head_7_horn_0_horn",
-      "bone": "head",
-      "attachment": "psd_5_head_7_horn_0_horn"
+      "name": "face_extra",
+      "bone": "head"
     },
     {
-      "name": "psd_5_head_8_hair_0_side_hair_l",
+      "name": "psd_5_head_11_horn_0_horn",
+      "bone": "head",
+      "attachment": "psd_5_head_11_horn_0_horn"
+    },
+    {
+      "name": "psd_5_head_12_hair_0_side_hair_l",
       "bone": "sway_0_head_hair_side_hair_l",
-      "attachment": "psd_5_head_8_hair_0_side_hair_l"
+      "attachment": "psd_5_head_12_hair_0_side_hair_l"
     },
     {
-      "name": "psd_5_head_8_hair_1_side_hair_r",
+      "name": "psd_5_head_12_hair_1_side_hair_r",
       "bone": "sway_1_head_hair_side_hair_r",
-      "attachment": "psd_5_head_8_hair_1_side_hair_r"
+      "attachment": "psd_5_head_12_hair_1_side_hair_r"
     },
     {
-      "name": "psd_5_head_8_hair_2_ahoge",
+      "name": "psd_5_head_12_hair_2_ahoge",
       "bone": "sway_3_head_hair_ahoge",
-      "attachment": "psd_5_head_8_hair_2_ahoge"
+      "attachment": "psd_5_head_12_hair_2_ahoge"
     },
     {
-      "name": "psd_5_head_8_hair_3_front_hair",
+      "name": "psd_5_head_12_hair_3_front_hair",
       "bone": "sway_2_head_hair_front_hair",
-      "attachment": "psd_5_head_8_hair_3_front_hair"
+      "attachment": "psd_5_head_12_hair_3_front_hair"
     },
     {
-      "name": "psd_5_head_9_headwear_0_tassel",
+      "name": "psd_5_head_13_headwear_0_tassel",
       "bone": "sway_4_head_headwear_tassel",
-      "attachment": "psd_5_head_9_headwear_0_tassel"
+      "attachment": "psd_5_head_13_headwear_0_tassel"
     },
     {
-      "name": "psd_5_head_9_headwear_1_headwear",
+      "name": "psd_5_head_13_headwear_1_headwear",
       "bone": "head",
-      "attachment": "psd_5_head_9_headwear_1_headwear"
+      "attachment": "psd_5_head_13_headwear_1_headwear"
     },
     {
       "name": "psd_6_hand_l_0_hand_l",
@@ -886,9 +889,9 @@
             "type": "region",
             "path": "psd_5_head_1_head_3_light",
             "x": -19.633,
-            "y": 54.25,
-            "width": 7.5,
-            "height": 8.5
+            "y": 55.5,
+            "width": 8.5,
+            "height": 11.0
           }
         },
         "psd_5_head_1_head_4_shadow": {
@@ -916,9 +919,9 @@
             "type": "region",
             "path": "psd_5_head_1_head_6_line",
             "x": -7.383,
-            "y": 41.25,
+            "y": 41.5,
             "width": 149.0,
-            "height": 91.5
+            "height": 91.0
           }
         },
         "mouth": {
@@ -934,9 +937,9 @@
             "type": "region",
             "path": "mouth_angry_open",
             "x": -4.883,
-            "y": 26.5,
+            "y": 25.25,
             "width": 24.0,
-            "height": 12.0
+            "height": 13.5
           },
           "mouth_awkward_closed": {
             "type": "region",
@@ -950,9 +953,25 @@
             "type": "region",
             "path": "mouth_awkward_open",
             "x": -4.883,
-            "y": 26.25,
+            "y": 25.25,
             "width": 24.0,
-            "height": 11.5
+            "height": 13.5
+          },
+          "mouth_think_closed": {
+            "type": "region",
+            "path": "mouth_think_closed",
+            "x": -3.383,
+            "y": 26.5,
+            "width": 20.0,
+            "height": 11.0
+          },
+          "mouth_think_open": {
+            "type": "region",
+            "path": "mouth_think_open",
+            "x": -4.633,
+            "y": 25.25,
+            "width": 23.5,
+            "height": 13.5
           },
           "mouth_unhappy_closed": {
             "type": "region",
@@ -966,9 +985,25 @@
             "type": "region",
             "path": "mouth_unhappy_open",
             "x": -4.883,
-            "y": 26.25,
+            "y": 25.25,
             "width": 24.0,
-            "height": 11.5
+            "height": 13.5
+          },
+          "mouth_crying_closed": {
+            "type": "region",
+            "path": "mouth_crying_closed",
+            "x": -3.633,
+            "y": 26.25,
+            "width": 21.5,
+            "height": 10.5
+          },
+          "mouth_crying_open": {
+            "type": "region",
+            "path": "mouth_crying_open",
+            "x": -4.883,
+            "y": 25.25,
+            "width": 24.0,
+            "height": 13.5
           },
           "mouth_smile_closed": {
             "type": "region",
@@ -982,157 +1017,235 @@
             "type": "region",
             "path": "mouth_smile_open",
             "x": -4.633,
-            "y": 27.0,
+            "y": 27.25,
             "width": 28.5,
-            "height": 14.0
+            "height": 14.5
+          },
+          "mouth_playful_closed": {
+            "type": "region",
+            "path": "mouth_playful_closed",
+            "x": -5.133,
+            "y": 27.75,
+            "width": 27.5,
+            "height": 13.5
+          },
+          "mouth_playful_open": {
+            "type": "region",
+            "path": "mouth_playful_open",
+            "x": -4.633,
+            "y": 27.25,
+            "width": 28.5,
+            "height": 15.5
+          },
+          "mouth_curious_closed": {
+            "type": "region",
+            "path": "mouth_curious_closed",
+            "x": -4.883,
+            "y": 26.5,
+            "width": 24.0,
+            "height": 11.0
+          },
+          "mouth_curious_open": {
+            "type": "region",
+            "path": "mouth_curious_open",
+            "x": -5.383,
+            "y": 26.75,
+            "width": 23.0,
+            "height": 13.5
           },
           "mouth_idle_closed": {
             "type": "region",
             "path": "mouth_idle_closed",
-            "x": -4.383,
+            "x": -4.633,
             "y": 26.75,
-            "width": 25.0,
+            "width": 24.5,
             "height": 11.5
           },
           "mouth_idle_open": {
             "type": "region",
             "path": "mouth_idle_open",
             "x": -4.633,
-            "y": 26.5,
+            "y": 26.75,
             "width": 24.5,
-            "height": 11.0
+            "height": 11.5
           }
         },
         "eye_l": {
           "eye_l_angry_open": {
             "type": "region",
             "path": "eye_l_angry_open",
-            "x": -60.383,
-            "y": 78.5,
-            "width": 65.0,
-            "height": 52.0
+            "x": -14.633,
+            "y": 84.25,
+            "width": 156.5,
+            "height": 63.5
+          },
+          "eye_l_angry_half": {
+            "type": "region",
+            "path": "eye_l_angry_half",
+            "x": -17.883,
+            "y": 84.25,
+            "width": 150.0,
+            "height": 63.5
+          },
+          "eye_l_angry_closed": {
+            "type": "region",
+            "path": "eye_l_angry_closed",
+            "x": -11.133,
+            "y": 81.5,
+            "width": 138.5,
+            "height": 69.0
           },
           "eye_l_awkward_open": {
             "type": "region",
             "path": "eye_l_awkward_open",
-            "x": -60.383,
-            "y": 75.75,
-            "width": 65.0,
-            "height": 46.5
+            "x": -14.633,
+            "y": 84.25,
+            "width": 156.5,
+            "height": 63.5
           },
           "eye_l_awkward_half": {
             "type": "region",
             "path": "eye_l_awkward_half",
-            "x": -60.383,
-            "y": 75.75,
-            "width": 65.0,
-            "height": 46.5
+            "x": -17.883,
+            "y": 84.25,
+            "width": 150.0,
+            "height": 63.5
+          },
+          "eye_l_awkward_closed": {
+            "type": "region",
+            "path": "eye_l_awkward_closed",
+            "x": -11.133,
+            "y": 81.5,
+            "width": 138.5,
+            "height": 69.0
+          },
+          "eye_l_think_open": {
+            "type": "region",
+            "path": "eye_l_think_open",
+            "x": -14.633,
+            "y": 84.75,
+            "width": 156.5,
+            "height": 64.5
+          },
+          "eye_l_think_half": {
+            "type": "region",
+            "path": "eye_l_think_half",
+            "x": -17.883,
+            "y": 84.75,
+            "width": 150.0,
+            "height": 64.5
           },
           "eye_l_unhappy_open": {
             "type": "region",
             "path": "eye_l_unhappy_open",
-            "x": -60.383,
-            "y": 78.75,
-            "width": 65.0,
-            "height": 52.5
+            "x": -14.633,
+            "y": 84.25,
+            "width": 156.5,
+            "height": 63.5
+          },
+          "eye_l_unhappy_half": {
+            "type": "region",
+            "path": "eye_l_unhappy_half",
+            "x": -17.883,
+            "y": 84.25,
+            "width": 150.0,
+            "height": 63.5
+          },
+          "eye_l_unhappy_closed": {
+            "type": "region",
+            "path": "eye_l_unhappy_closed",
+            "x": -11.133,
+            "y": 81.5,
+            "width": 138.5,
+            "height": 69.0
+          },
+          "eye_l_crying_open": {
+            "type": "region",
+            "path": "eye_l_crying_open",
+            "x": -14.633,
+            "y": 84.25,
+            "width": 156.5,
+            "height": 63.5
+          },
+          "eye_l_crying_half": {
+            "type": "region",
+            "path": "eye_l_crying_half",
+            "x": -17.883,
+            "y": 84.25,
+            "width": 150.0,
+            "height": 63.5
+          },
+          "eye_l_crying_closed": {
+            "type": "region",
+            "path": "eye_l_crying_closed",
+            "x": -11.133,
+            "y": 81.5,
+            "width": 138.5,
+            "height": 69.0
           },
           "eye_l_smile_open": {
             "type": "region",
             "path": "eye_l_smile_open",
-            "x": -60.383,
-            "y": 75.75,
-            "width": 65.0,
-            "height": 46.5
+            "x": -14.633,
+            "y": 84.75,
+            "width": 156.5,
+            "height": 64.5
+          },
+          "eye_l_playful_open": {
+            "type": "region",
+            "path": "eye_l_playful_open",
+            "x": -14.633,
+            "y": 84.5,
+            "width": 156.5,
+            "height": 64.0
+          },
+          "eye_l_curious_open": {
+            "type": "region",
+            "path": "eye_l_curious_open",
+            "x": -14.633,
+            "y": 84.75,
+            "width": 156.5,
+            "height": 64.5
+          },
+          "eye_l_curious_half": {
+            "type": "region",
+            "path": "eye_l_curious_half",
+            "x": -17.883,
+            "y": 84.75,
+            "width": 150.0,
+            "height": 64.5
+          },
+          "eye_l_curious_closed": {
+            "type": "region",
+            "path": "eye_l_curious_closed",
+            "x": -11.133,
+            "y": 82.0,
+            "width": 138.5,
+            "height": 70.0
           },
           "eye_l_idle_open": {
             "type": "region",
             "path": "eye_l_idle_open",
-            "x": -60.383,
-            "y": 75.75,
-            "width": 65.0,
-            "height": 46.5
+            "x": -14.633,
+            "y": 84.75,
+            "width": 156.5,
+            "height": 64.5
           },
           "eye_l_idle_half": {
             "type": "region",
             "path": "eye_l_idle_half",
-            "x": -60.383,
-            "y": 75.75,
-            "width": 65.0,
-            "height": 46.5
+            "x": -17.883,
+            "y": 84.75,
+            "width": 150.0,
+            "height": 64.5
           },
           "eye_l_idle_closed": {
             "type": "region",
             "path": "eye_l_idle_closed",
-            "x": -58.883,
-            "y": 73.0,
-            "width": 53.0,
-            "height": 52.0
-          }
-        },
-        "eye_r": {
-          "eye_r_angry_open": {
-            "type": "region",
-            "path": "eye_r_angry_open",
-            "x": 26.867,
-            "y": 98.25,
-            "width": 73.5,
-            "height": 43.5
-          },
-          "eye_r_awkward_open": {
-            "type": "region",
-            "path": "eye_r_awkward_open",
-            "x": 2.617,
-            "y": 97.75,
-            "width": 122.0,
-            "height": 42.5
-          },
-          "eye_r_awkward_half": {
-            "type": "region",
-            "path": "eye_r_awkward_half",
-            "x": 25.867,
-            "y": 97.75,
-            "width": 62.5,
-            "height": 42.5
-          },
-          "eye_r_unhappy_open": {
-            "type": "region",
-            "path": "eye_r_unhappy_open",
-            "x": 28.617,
-            "y": 98.5,
-            "width": 70.0,
-            "height": 44.0
-          },
-          "eye_r_smile_open": {
-            "type": "region",
-            "path": "eye_r_smile_open",
-            "x": 30.117,
-            "y": 97.75,
-            "width": 67.0,
-            "height": 42.5
-          },
-          "eye_r_idle_open": {
-            "type": "region",
-            "path": "eye_r_idle_open",
-            "x": 30.117,
-            "y": 97.75,
-            "width": 67.0,
-            "height": 42.5
-          },
-          "eye_r_idle_half": {
-            "type": "region",
-            "path": "eye_r_idle_half",
-            "x": 26.867,
-            "y": 97.75,
-            "width": 60.5,
-            "height": 42.5
-          },
-          "eye_r_idle_closed": {
-            "type": "region",
-            "path": "eye_r_idle_closed",
-            "x": 27.367,
-            "y": 97.25,
-            "width": 61.5,
-            "height": 43.5
+            "x": -11.133,
+            "y": 82.0,
+            "width": 138.5,
+            "height": 70.0
           }
         },
         "brow_left": {
@@ -1152,6 +1265,14 @@
             "width": 45.5,
             "height": 21.0
           },
+          "brow_left_think": {
+            "type": "region",
+            "path": "brow_left_think",
+            "x": -69.633,
+            "y": 99.75,
+            "width": 44.5,
+            "height": 23.5
+          },
           "brow_left_unhappy": {
             "type": "region",
             "path": "brow_left_unhappy",
@@ -1160,6 +1281,14 @@
             "width": 41.5,
             "height": 18.5
           },
+          "brow_left_crying": {
+            "type": "region",
+            "path": "brow_left_crying",
+            "x": -67.383,
+            "y": 98.25,
+            "width": 37.0,
+            "height": 26.5
+          },
           "brow_left_smile": {
             "type": "region",
             "path": "brow_left_smile",
@@ -1167,6 +1296,22 @@
             "y": 99.25,
             "width": 43.0,
             "height": 23.5
+          },
+          "brow_left_playful": {
+            "type": "region",
+            "path": "brow_left_playful",
+            "x": -67.133,
+            "y": 97.75,
+            "width": 46.5,
+            "height": 14.5
+          },
+          "brow_left_curious": {
+            "type": "region",
+            "path": "brow_left_curious",
+            "x": -68.633,
+            "y": 101.5,
+            "width": 41.5,
+            "height": 25.0
           },
           "brow_left_idle": {
             "type": "region",
@@ -1194,6 +1339,14 @@
             "width": 56.5,
             "height": 21.0
           },
+          "brow_right_think": {
+            "type": "region",
+            "path": "brow_right_think",
+            "x": 15.617,
+            "y": 127.75,
+            "width": 57.0,
+            "height": 18.5
+          },
           "brow_right_unhappy": {
             "type": "region",
             "path": "brow_right_unhappy",
@@ -1202,6 +1355,14 @@
             "width": 51.5,
             "height": 12.0
           },
+          "brow_right_crying": {
+            "type": "region",
+            "path": "brow_right_crying",
+            "x": 16.867,
+            "y": 123.75,
+            "width": 47.5,
+            "height": 7.5
+          },
           "brow_right_smile": {
             "type": "region",
             "path": "brow_right_smile",
@@ -1209,6 +1370,22 @@
             "y": 124.25,
             "width": 60.5,
             "height": 10.5
+          },
+          "brow_right_playful": {
+            "type": "region",
+            "path": "brow_right_playful",
+            "x": 17.867,
+            "y": 120.5,
+            "width": 57.5,
+            "height": 21.0
+          },
+          "brow_right_curious": {
+            "type": "region",
+            "path": "brow_right_curious",
+            "x": 18.367,
+            "y": 129.0,
+            "width": 60.5,
+            "height": 10.0
           },
           "brow_right_idle": {
             "type": "region",
@@ -1219,70 +1396,80 @@
             "height": 11.5
           }
         },
-        "psd_5_head_7_horn_0_horn": {
-          "psd_5_head_7_horn_0_horn": {
+        "face_extra": {
+          "face_extra_crying": {
             "type": "region",
-            "path": "psd_5_head_7_horn_0_horn",
+            "path": "face_extra_crying",
+            "x": -6.133,
+            "y": 71.0,
+            "width": 121.5,
+            "height": 37.0
+          }
+        },
+        "psd_5_head_11_horn_0_horn": {
+          "psd_5_head_11_horn_0_horn": {
+            "type": "region",
+            "path": "psd_5_head_11_horn_0_horn",
             "x": -5.133,
             "y": 243.75,
             "width": 334.5,
             "height": 251.5
           }
         },
-        "psd_5_head_8_hair_0_side_hair_l": {
-          "psd_5_head_8_hair_0_side_hair_l": {
+        "psd_5_head_12_hair_0_side_hair_l": {
+          "psd_5_head_12_hair_0_side_hair_l": {
             "type": "region",
-            "path": "psd_5_head_8_hair_0_side_hair_l",
+            "path": "psd_5_head_12_hair_0_side_hair_l",
             "x": 39.31,
             "y": -118.75,
             "width": 105.5,
             "height": 245.0
           }
         },
-        "psd_5_head_8_hair_1_side_hair_r": {
-          "psd_5_head_8_hair_1_side_hair_r": {
+        "psd_5_head_12_hair_1_side_hair_r": {
+          "psd_5_head_12_hair_1_side_hair_r": {
             "type": "region",
-            "path": "psd_5_head_8_hair_1_side_hair_r",
+            "path": "psd_5_head_12_hair_1_side_hair_r",
             "x": -23.341,
             "y": -183.0,
             "width": 106.0,
             "height": 377.5
           }
         },
-        "psd_5_head_8_hair_2_ahoge": {
-          "psd_5_head_8_hair_2_ahoge": {
+        "psd_5_head_12_hair_2_ahoge": {
+          "psd_5_head_12_hair_2_ahoge": {
             "type": "region",
-            "path": "psd_5_head_8_hair_2_ahoge",
+            "path": "psd_5_head_12_hair_2_ahoge",
             "x": 24.0,
             "y": 46.75,
             "width": 83.0,
             "height": 100.5
           }
         },
-        "psd_5_head_8_hair_3_front_hair": {
-          "psd_5_head_8_hair_3_front_hair": {
+        "psd_5_head_12_hair_3_front_hair": {
+          "psd_5_head_12_hair_3_front_hair": {
             "type": "region",
-            "path": "psd_5_head_8_hair_3_front_hair",
+            "path": "psd_5_head_12_hair_3_front_hair",
             "x": -14.055,
             "y": -120.0,
             "width": 238.0,
             "height": 247.5
           }
         },
-        "psd_5_head_9_headwear_0_tassel": {
-          "psd_5_head_9_headwear_0_tassel": {
+        "psd_5_head_13_headwear_0_tassel": {
+          "psd_5_head_13_headwear_0_tassel": {
             "type": "region",
-            "path": "psd_5_head_9_headwear_0_tassel",
+            "path": "psd_5_head_13_headwear_0_tassel",
             "x": 1.432,
             "y": -48.0,
             "width": 20.5,
             "height": 99.0
           }
         },
-        "psd_5_head_9_headwear_1_headwear": {
-          "psd_5_head_9_headwear_1_headwear": {
+        "psd_5_head_13_headwear_1_headwear": {
+          "psd_5_head_13_headwear_1_headwear": {
             "type": "region",
-            "path": "psd_5_head_9_headwear_1_headwear",
+            "path": "psd_5_head_13_headwear_1_headwear",
             "x": 101.367,
             "y": 127.25,
             "width": 62.5,
@@ -7366,13 +7553,6 @@
             }
           ]
         },
-        "eye_r": {
-          "attachment": [
-            {
-              "name": "eye_r_angry_open"
-            }
-          ]
-        },
         "mouth": {
           "attachment": [
             {
@@ -7391,6 +7571,13 @@
           "attachment": [
             {
               "name": "brow_right_angry"
+            }
+          ]
+        },
+        "face_extra": {
+          "attachment": [
+            {
+              "name": null
             }
           ]
         }
@@ -7422,39 +7609,19 @@
           "attachment": [
             {
               "time": 0,
-              "name": "eye_l_idle_half"
+              "name": "eye_l_angry_half"
             },
             {
               "time": 0.06,
-              "name": "eye_l_idle_closed"
+              "name": "eye_l_angry_closed"
             },
             {
               "time": 0.13,
-              "name": "eye_l_idle_half"
+              "name": "eye_l_angry_half"
             },
             {
               "time": 0.2,
               "name": "eye_l_angry_open"
-            }
-          ]
-        },
-        "eye_r": {
-          "attachment": [
-            {
-              "time": 0,
-              "name": "eye_r_idle_half"
-            },
-            {
-              "time": 0.06,
-              "name": "eye_r_idle_closed"
-            },
-            {
-              "time": 0.13,
-              "name": "eye_r_idle_half"
-            },
-            {
-              "time": 0.2,
-              "name": "eye_r_angry_open"
             }
           ]
         }
@@ -7466,13 +7633,6 @@
           "attachment": [
             {
               "name": "eye_l_awkward_open"
-            }
-          ]
-        },
-        "eye_r": {
-          "attachment": [
-            {
-              "name": "eye_r_awkward_open"
             }
           ]
         },
@@ -7494,6 +7654,13 @@
           "attachment": [
             {
               "name": "brow_right_awkward"
+            }
+          ]
+        },
+        "face_extra": {
+          "attachment": [
+            {
+              "name": null
             }
           ]
         }
@@ -7529,7 +7696,7 @@
             },
             {
               "time": 0.06,
-              "name": "eye_l_idle_closed"
+              "name": "eye_l_awkward_closed"
             },
             {
               "time": 0.13,
@@ -7540,24 +7707,87 @@
               "name": "eye_l_awkward_open"
             }
           ]
+        }
+      }
+    },
+    "face_think": {
+      "slots": {
+        "eye_l": {
+          "attachment": [
+            {
+              "name": "eye_l_think_open"
+            }
+          ]
         },
-        "eye_r": {
+        "mouth": {
+          "attachment": [
+            {
+              "name": "mouth_think_closed"
+            }
+          ]
+        },
+        "brow_left": {
+          "attachment": [
+            {
+              "name": "brow_left_think"
+            }
+          ]
+        },
+        "brow_right": {
+          "attachment": [
+            {
+              "name": "brow_right_think"
+            }
+          ]
+        },
+        "face_extra": {
+          "attachment": [
+            {
+              "name": null
+            }
+          ]
+        }
+      }
+    },
+    "lip_sync_think": {
+      "slots": {
+        "mouth": {
           "attachment": [
             {
               "time": 0,
-              "name": "eye_r_awkward_half"
+              "name": "mouth_think_closed"
+            },
+            {
+              "time": 0.3,
+              "name": "mouth_think_open"
+            },
+            {
+              "time": 1,
+              "name": "mouth_think_open"
+            }
+          ]
+        }
+      }
+    },
+    "blink_think": {
+      "slots": {
+        "eye_l": {
+          "attachment": [
+            {
+              "time": 0,
+              "name": "eye_l_think_half"
             },
             {
               "time": 0.06,
-              "name": "eye_r_idle_closed"
+              "name": "eye_l_idle_closed"
             },
             {
               "time": 0.13,
-              "name": "eye_r_awkward_half"
+              "name": "eye_l_think_half"
             },
             {
               "time": 0.2,
-              "name": "eye_r_awkward_open"
+              "name": "eye_l_think_open"
             }
           ]
         }
@@ -7569,13 +7799,6 @@
           "attachment": [
             {
               "name": "eye_l_unhappy_open"
-            }
-          ]
-        },
-        "eye_r": {
-          "attachment": [
-            {
-              "name": "eye_r_unhappy_open"
             }
           ]
         },
@@ -7597,6 +7820,13 @@
           "attachment": [
             {
               "name": "brow_right_unhappy"
+            }
+          ]
+        },
+        "face_extra": {
+          "attachment": [
+            {
+              "name": null
             }
           ]
         }
@@ -7628,39 +7858,102 @@
           "attachment": [
             {
               "time": 0,
-              "name": "eye_l_idle_half"
+              "name": "eye_l_unhappy_half"
             },
             {
               "time": 0.06,
-              "name": "eye_l_idle_closed"
+              "name": "eye_l_unhappy_closed"
             },
             {
               "time": 0.13,
-              "name": "eye_l_idle_half"
+              "name": "eye_l_unhappy_half"
             },
             {
               "time": 0.2,
               "name": "eye_l_unhappy_open"
             }
           ]
+        }
+      }
+    },
+    "face_crying": {
+      "slots": {
+        "eye_l": {
+          "attachment": [
+            {
+              "name": "eye_l_crying_open"
+            }
+          ]
         },
-        "eye_r": {
+        "mouth": {
+          "attachment": [
+            {
+              "name": "mouth_crying_closed"
+            }
+          ]
+        },
+        "brow_left": {
+          "attachment": [
+            {
+              "name": "brow_left_crying"
+            }
+          ]
+        },
+        "brow_right": {
+          "attachment": [
+            {
+              "name": "brow_right_crying"
+            }
+          ]
+        },
+        "face_extra": {
+          "attachment": [
+            {
+              "name": "face_extra_crying"
+            }
+          ]
+        }
+      }
+    },
+    "lip_sync_crying": {
+      "slots": {
+        "mouth": {
           "attachment": [
             {
               "time": 0,
-              "name": "eye_r_idle_half"
+              "name": "mouth_crying_closed"
+            },
+            {
+              "time": 0.3,
+              "name": "mouth_crying_open"
+            },
+            {
+              "time": 1,
+              "name": "mouth_crying_open"
+            }
+          ]
+        }
+      }
+    },
+    "blink_crying": {
+      "slots": {
+        "eye_l": {
+          "attachment": [
+            {
+              "time": 0,
+              "name": "eye_l_crying_half"
             },
             {
               "time": 0.06,
-              "name": "eye_r_idle_closed"
+              "name": "eye_l_crying_closed"
             },
             {
               "time": 0.13,
-              "name": "eye_r_idle_half"
+              "name": "eye_l_crying_half"
             },
             {
               "time": 0.2,
-              "name": "eye_r_unhappy_open"
+              "name": "eye_l_crying_open"
             }
           ]
         }
@@ -7672,13 +7965,6 @@
           "attachment": [
             {
               "name": "eye_l_smile_open"
-            }
-          ]
-        },
-        "eye_r": {
-          "attachment": [
-            {
-              "name": "eye_r_smile_open"
             }
           ]
         },
@@ -7700,6 +7986,13 @@
           "attachment": [
             {
               "name": "brow_right_smile"
+            }
+          ]
+        },
+        "face_extra": {
+          "attachment": [
+            {
+              "name": null
             }
           ]
         }
@@ -7746,24 +8039,170 @@
               "name": "eye_l_smile_open"
             }
           ]
+        }
+      }
+    },
+    "face_playful": {
+      "slots": {
+        "eye_l": {
+          "attachment": [
+            {
+              "name": "eye_l_playful_open"
+            }
+          ]
         },
-        "eye_r": {
+        "mouth": {
+          "attachment": [
+            {
+              "name": "mouth_playful_closed"
+            }
+          ]
+        },
+        "brow_left": {
+          "attachment": [
+            {
+              "name": "brow_left_playful"
+            }
+          ]
+        },
+        "brow_right": {
+          "attachment": [
+            {
+              "name": "brow_right_playful"
+            }
+          ]
+        },
+        "face_extra": {
+          "attachment": [
+            {
+              "name": null
+            }
+          ]
+        }
+      }
+    },
+    "lip_sync_playful": {
+      "slots": {
+        "mouth": {
           "attachment": [
             {
               "time": 0,
-              "name": "eye_r_idle_half"
+              "name": "mouth_playful_closed"
+            },
+            {
+              "time": 0.3,
+              "name": "mouth_playful_open"
+            },
+            {
+              "time": 1,
+              "name": "mouth_playful_open"
+            }
+          ]
+        }
+      }
+    },
+    "blink_playful": {
+      "slots": {
+        "eye_l": {
+          "attachment": [
+            {
+              "time": 0,
+              "name": "eye_l_idle_half"
             },
             {
               "time": 0.06,
-              "name": "eye_r_idle_closed"
+              "name": "eye_l_idle_closed"
             },
             {
               "time": 0.13,
-              "name": "eye_r_idle_half"
+              "name": "eye_l_idle_half"
             },
             {
               "time": 0.2,
-              "name": "eye_r_smile_open"
+              "name": "eye_l_playful_open"
+            }
+          ]
+        }
+      }
+    },
+    "face_curious": {
+      "slots": {
+        "eye_l": {
+          "attachment": [
+            {
+              "name": "eye_l_curious_open"
+            }
+          ]
+        },
+        "mouth": {
+          "attachment": [
+            {
+              "name": "mouth_curious_closed"
+            }
+          ]
+        },
+        "brow_left": {
+          "attachment": [
+            {
+              "name": "brow_left_curious"
+            }
+          ]
+        },
+        "brow_right": {
+          "attachment": [
+            {
+              "name": "brow_right_curious"
+            }
+          ]
+        },
+        "face_extra": {
+          "attachment": [
+            {
+              "name": null
+            }
+          ]
+        }
+      }
+    },
+    "lip_sync_curious": {
+      "slots": {
+        "mouth": {
+          "attachment": [
+            {
+              "time": 0,
+              "name": "mouth_curious_closed"
+            },
+            {
+              "time": 0.3,
+              "name": "mouth_curious_open"
+            },
+            {
+              "time": 1,
+              "name": "mouth_curious_open"
+            }
+          ]
+        }
+      }
+    },
+    "blink_curious": {
+      "slots": {
+        "eye_l": {
+          "attachment": [
+            {
+              "time": 0,
+              "name": "eye_l_curious_half"
+            },
+            {
+              "time": 0.06,
+              "name": "eye_l_curious_closed"
+            },
+            {
+              "time": 0.13,
+              "name": "eye_l_curious_half"
+            },
+            {
+              "time": 0.2,
+              "name": "eye_l_curious_open"
             }
           ]
         }
@@ -7778,13 +8217,6 @@
             }
           ]
         },
-        "eye_r": {
-          "attachment": [
-            {
-              "name": "eye_r_idle_open"
-            }
-          ]
-        },
         "mouth": {
           "attachment": [
             {
@@ -7805,87 +8237,11 @@
               "name": "brow_right_idle"
             }
           ]
-        }
-      }
-    },
-    "face_think": {
-      "slots": {
-        "eye_l": {
-          "attachment": [
-            {
-              "name": "eye_l_awkward_open"
-            }
-          ]
         },
-        "eye_r": {
+        "face_extra": {
           "attachment": [
             {
-              "name": "eye_r_awkward_open"
-            }
-          ]
-        },
-        "mouth": {
-          "attachment": [
-            {
-              "name": "mouth_idle_closed"
-            }
-          ]
-        },
-        "brow_left": {
-          "attachment": [
-            {
-              "name": "brow_left_idle"
-            }
-          ]
-        },
-        "brow_right": {
-          "attachment": [
-            {
-              "name": "brow_right_idle"
-            }
-          ]
-        }
-      }
-    },
-    "blink_think": {
-      "slots": {
-        "eye_l": {
-          "attachment": [
-            {
-              "time": 0,
-              "name": "eye_l_awkward_half"
-            },
-            {
-              "time": 0.06,
-              "name": "eye_l_idle_closed"
-            },
-            {
-              "time": 0.13,
-              "name": "eye_l_awkward_half"
-            },
-            {
-              "time": 0.2,
-              "name": "eye_l_awkward_open"
-            }
-          ]
-        },
-        "eye_r": {
-          "attachment": [
-            {
-              "time": 0,
-              "name": "eye_r_awkward_half"
-            },
-            {
-              "time": 0.06,
-              "name": "eye_r_idle_closed"
-            },
-            {
-              "time": 0.13,
-              "name": "eye_r_awkward_half"
-            },
-            {
-              "time": 0.2,
-              "name": "eye_r_awkward_open"
+              "name": null
             }
           ]
         }
@@ -7930,26 +8286,6 @@
             {
               "time": 0.2,
               "name": "eye_l_idle_open"
-            }
-          ]
-        },
-        "eye_r": {
-          "attachment": [
-            {
-              "time": 0,
-              "name": "eye_r_idle_half"
-            },
-            {
-              "time": 0.06,
-              "name": "eye_r_idle_closed"
-            },
-            {
-              "time": 0.13,
-              "name": "eye_r_idle_half"
-            },
-            {
-              "time": 0.2,
-              "name": "eye_r_idle_open"
             }
           ]
         }

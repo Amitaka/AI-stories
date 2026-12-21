@@ -22,9 +22,6 @@
   "height": 1.02,
   "drop": 0,
   "skip": ["fill"],
-  "faces": {
-    "think": { "eye": "awkward" }
-  },
   "head": {
     "layers": ["back hair", "head"],
     "pivot": "head/head/head",

@@ -420,7 +420,13 @@ export class CharacterStage {
   /** Blinks with the current face's lids, from `time` into the blink. */
   private blink(time = 0) {
     const blinks = this.blinks.get(this.face) ?? this.blinks.get('')
-    const eyes = BLINK_EYES[this.face] ?? 'both'
+    let eyes: 'both' | 'l' | 'r' | 'none' = BLINK_EYES[this.face] ?? 'both'
+    // A hand-drawn face has its own open drawing for the other eye too: it is no wink, both blink.
+    if ((eyes === 'l' || eyes === 'r') && this.skeleton) {
+      const other = eyes === 'l' ? 'r' : 'l'
+      if (this.skeleton.getAttachmentByName(`eye_${other}`, `eye_${other}_${this.face}_open`))
+        eyes = 'both'
+    }
     const blink = eyes === 'none' ? undefined : blinks?.[eyes]
     if (!blink) {
       this.state!.clearTrack(BLINK_TRACK)
@@ -442,9 +448,9 @@ export class CharacterStage {
     return entry
   }
 
-  /** She has no playful wink of her own, so her companion winks for her. */
+  /** Her companion winks along whenever she is playful, with or without a playful face of her own. */
   private petWinks() {
-    return this.emotion === 'playful' && this.face !== 'playful' && !!this.petWink
+    return this.emotion === 'playful' && !!this.petWink
   }
 
   /** These end on the open eyes and hold them, so nothing has to put them back. */
