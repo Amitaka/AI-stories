@@ -100,12 +100,13 @@ class ReferenceTests(unittest.TestCase):
         rate = 48000
         tone = (np.sin(np.arange(rate) * 2 * np.pi * 220 / rate) * 0.3).astype(np.float32)
         usual = speech_level(tone, rate)
-        self.assertIs(finish(tone, rate, usual), tone)
+        kept = finish(tone, rate, usual)     # nothing to level or limit; only the rumble filter ran
+        self.assertLess(float(abs(kept[4800:-4800] - tone[4800:-4800]).max()), 0.005)
         mild = tone.copy()
         mild[1000] = 1.0                      # scaling for this peak costs under LEVEL_BELOW
         stored = finish(mild, rate, usual)
         self.assertAlmostEqual(float(abs(stored).max()), PEAK_LIMIT, places=6)
-        self.assertAlmostEqual(float(stored[5000] / mild[5000]), PEAK_LIMIT, places=5)
+        self.assertAlmostEqual(float(stored[5000] / mild[5000]), PEAK_LIMIT, delta=0.01)
         spiky = tone * 10 ** (-3 / 20)        # a quiet take with one spike far over full scale
         spiky[24000] = 3.0
         stored = finish(spiky, rate, usual)

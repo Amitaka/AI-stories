@@ -45,16 +45,36 @@ EMOTION_CAPTIONS = {
 # Larger anchors (2.0+) destabilise the voice. Lines without "！" are synthesised unchanged.
 EXCLAIM_RUN = re.compile(r'[！!？?]*[！!][！!？?]*')
 EXCLAIM_SPEAKER_KV_SCALE = 1.5
+# Where the line is one the model shouts at the top of the voice anyway, the stronger anchor
+# breaks it instead: measured on the Claude voice, "ほぎゃあああーーーっ！", "ぎゃー！" and
+# "やったー！勝った！" came out as a short broken burst and then a rumble under the voice band, with
+# voice in only 15-50% of the line and the output pinned at full scale, while the same text with
+# the ordinary anchor was whole in every take (and high, as a scream is). Ordinary exclamations
+# kept their voice with the anchor. So a drawn-out sound is sent without the anchor, and any
+# other anchored take that broke up is done again without it.
+DRAWN_OUT = re.compile('|'.join(f'[{pair}]{{3,}}' for pair in (
+    'あぁ', 'いぃ', 'うぅ', 'えぇ', 'おぉ', 'アァ', 'イィ', 'ウゥ', 'エェ', 'オォ')) + '|[ー〜～]{2,}')
+# The broken takes held 8-98% of their energy in that rumble, or a little less with the output
+# pinned at full scale; whole anchored takes held 0.5-6% and peaked under full scale.
+BROKEN_RUMBLE_SHARE = 0.08
+PINNED_PEAK = 0.999
+PINNED_RUMBLE_SHARE = 0.03
 # Model output can exceed full scale; the 16-bit WAV it is encoded from would hard-clip it into crackles.
 PEAK_LIMIT = 0.95
+# When the predicted length is more than a short line needs, the model fills the rest with a
+# swing of a few hertz instead of silence. Nobody hears it, but it can hold a third of the line's
+# energy and its peaks, so levelling and peak limiting would act on it instead of on the voice,
+# and playback clips where the voice rides on it. Everything under the voice band is removed first.
+RUMBLE_CUTOFF_HZ = 60
 # A voice speaks its ordinary lines within about 1 dB of each other, at a level of its own that
 # does not follow how loud its reference clips are. A scream written as drawn-out vowels comes
 # out about 3 dB under that, like stepping back from the microphone, and a shout can now and then
 # come out far over it. The usual level is measured once per voice from a few takes of a plain
 # sentence; a line quieter than it by more than LEVEL_BELOW is raised to it, one louder by more
 # than LEVEL_ABOVE is lowered to that margin.
-# (Sending such screams with "！" instead was measured on the Claude voice: the level came back
-# but swung between takes by 10 dB and the voice broke up, so the text is left as written.)
+# (Sending such screams with "！" and the stronger anchor instead was measured on the Claude voice:
+# the level came back but swung between takes by 10 dB and the voice broke up, which is what the
+# anchor does to a scream, see above. The text is left as written.)
 LEVEL_BELOW = 1.5
 LEVEL_ABOVE = 3.0
 LEVEL_TEXT = '今日は静かな朝でした。窓の外では、小鳥が鳴いています。'
@@ -71,7 +91,40 @@ def spoken_request(text: str) -> tuple[str, dict]:
     if not EXCLAIM_RUN.search(text):
         return text, {}
     single = EXCLAIM_RUN.sub(lambda m: '！？' if re.search('[？?]', m.group()) else '！', text)
-    return single, {'speaker_kv_scale': EXCLAIM_SPEAKER_KV_SCALE}
+    return single, {} if DRAWN_OUT.search(text) else {'speaker_kv_scale': EXCLAIM_SPEAKER_KV_SCALE}
+
+
+def rumble_share(audio, rate: int) -> float:
+    """How much of a waveform's energy lies under the voice band (0..1)."""
+    import numpy as np
+    samples = audio.detach().cpu().float().numpy() if hasattr(audio, 'detach') else np.asarray(audio)
+    power = np.abs(np.fft.rfft(samples.astype(np.float32).reshape(-1))) ** 2
+    total = float(power.sum())
+    if not total:
+        return 0.0
+    return float(power[np.fft.rfftfreq(samples.size, 1 / rate) < RUMBLE_CUTOFF_HZ].sum()) / total
+
+
+def broke_up(audio, rate: int) -> bool:
+    """Whether an anchored take fell apart into rumble."""
+    share = rumble_share(audio, rate)
+    return share > BROKEN_RUMBLE_SHARE or (share > PINNED_RUMBLE_SHARE and float(abs(audio).max()) >= PINNED_PEAK)
+
+
+def remove_rumble(audio, rate: int):
+    """Take out what lies under the voice band, without shifting the voice in time (tensors and arrays)."""
+    import numpy as np
+    from scipy.signal import butter, sosfiltfilt
+    tensor = hasattr(audio, 'detach')
+    samples = (audio.detach().cpu().float().numpy() if tensor else np.asarray(audio)).astype(np.float32)
+    if samples.shape[-1] < rate // 10:
+        return audio
+    sos = butter(4, RUMBLE_CUTOFF_HZ, 'highpass', fs=rate, output='sos')
+    out = sosfiltfilt(sos, samples, axis=-1).astype(np.float32)
+    if not tensor:
+        return out
+    import torch
+    return torch.from_numpy(out)
 
 
 def limit_peak(audio):
@@ -131,9 +184,9 @@ def squeeze_peaks(audio, rate: int):
 
 
 def finish(audio, rate: int, usual: float):
-    """A synthesised line as it is stored: beside its voice's usual level and under PEAK_LIMIT.
-    Scaling the whole line for its peak is kept while that leaves it loud enough."""
-    levelled = match_level(audio, rate, usual)
+    """A synthesised line as it is stored: without rumble, beside its voice's usual level and
+    under PEAK_LIMIT. Scaling the whole line for its peak is kept while that leaves it loud enough."""
+    levelled = match_level(remove_rumble(audio, rate), rate, usual)
     limited = limit_peak(levelled)
     if limited is levelled or speech_level(limited, rate) >= usual - LEVEL_BELOW:
         return limited
@@ -247,11 +300,17 @@ def main():
             text, extra = spoken_request(job['text'])
             level = usual_level(job_references)
             with redirect_stdout(sys.stderr):
-                result = tts.synthesize(SamplingRequest(
-                    text=text, caption=caption,
-                    ref_wavs=[str(p) for p in job_references],
-                    num_steps=options['tts_steps'], duration_scale=options['duration_scale'], **extra,
-                ), log_fn=lambda message: print(message, file=sys.stderr))
+                def take(**more):
+                    return tts.synthesize(SamplingRequest(
+                        text=text, caption=caption,
+                        ref_wavs=[str(p) for p in job_references],
+                        num_steps=options['tts_steps'], duration_scale=options['duration_scale'], **more,
+                    ), log_fn=lambda message: print(message, file=sys.stderr))
+
+                result = take(**extra)
+                if extra and broke_up(result.audio, result.sample_rate):
+                    print('[worker] the anchored take broke up; again without the anchor', file=sys.stderr)
+                    result = take()
                 save_wav(tmp, finish(result.audio, result.sample_rate, level), result.sample_rate)
             samples, rate = sf.read(str(tmp), dtype='float32')
             if not samples.size or not np.isfinite(samples).all() or not np.any(samples):
