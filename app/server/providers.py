@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import glob
 import hashlib
 import json
 import os
@@ -73,6 +74,36 @@ def _codex_native(wrapper: Path | None = None) -> str | None:
             if candidates:
                 return str(max(candidates, key=lambda p: (p.stat().st_mtime_ns, str(p))).resolve())
     return None
+
+
+def find_claude(configured: str | None) -> str | None:
+    if configured and Path(configured).is_file():
+        return configured
+    found = shutil.which('claude')
+    if found:
+        return found
+    # The Claude desktop app keeps its own copy, one folder per version.
+    patterns = [
+        os.path.expandvars(r'%APPDATA%\Claude\claude-code\*\*\claude.exe'),
+        os.path.expandvars(r'%LOCALAPPDATA%\Claude-Data\*\claude-code\*\*\claude.exe'),
+        os.path.expanduser(r'~\.local\bin\claude.exe'),
+    ]
+    candidates = [p for pat in patterns for p in glob.glob(pat)]
+
+    def version(path: str):
+        m = re.search(r'claude-code[\\/](\d+)\.(\d+)\.(\d+)', path)
+        return tuple(int(x) for x in m.groups()) if m else (0, 0, 0)
+
+    return max(candidates, key=version) if candidates else None
+
+
+def current_claude(path: str | None, configured: str | None = None) -> str | None:
+    """`path` while it is still there, otherwise wherever Claude Code is now. The desktop app
+    replaces its copy's version folder when it updates, so a path found when the server started
+    can disappear while it runs. A bare command name is left for PATH to resolve."""
+    if path and os.path.isabs(path) and not os.path.isfile(path):
+        return find_claude(configured) or path
+    return path
 
 
 def presets(config: dict) -> dict:
@@ -203,17 +234,17 @@ class ProviderSettings:
             if self.key(provider) or provider.get('no_auth'):
                 catalog = self.catalog.api(provider.get('base_url') or '', self.key(provider), refresh)
         elif provider['kind'] == 'claude':
-            # 別名指向哪一版由 CLI 版本決定（舊版 CLI 的 fable 會落到 5.1），
-            # 所以清單用完整模型 ID，標示的版本才會和實際執行的一致。
-            catalog['models'] = [{'id': ident, 'name': name, 'efforts': list(PROVIDER_EFFORTS['claude']),
-                                  'default_effort': ''}
-                                 for ident, name in (('claude-fable-5-2', 'fable 5.2'), ('claude-sonnet-5-5', 'sonnet 5.5'),
-                                                     ('claude-opus-5-5', 'opus 5.5'), ('claude-haiku-5-5', 'haiku 5.5'))]
-            catalog['source'] = 'Claude 模型 ID；帳號可用性由 CLI 決定'
+            # No turn needs this list, so the settings page gets the copy at hand and an old
+            # one is renewed behind it; only 重新讀取 waits for Claude Code.
+            exe = self._claude_executable(provider)
+            catalog = self.catalog.claude(exe, True) if refresh else self.catalog.for_turn('claude', exe)
         return {**catalog, 'kind': provider['kind'], 'efforts': list(PROVIDER_EFFORTS[provider['kind']]),
                 'recent': [{'character': h.character_id, 'mode': m.spec.name, **m.last_generation}
                            for h in self.hubs for m in h.modes.values()
                            if getattr(m, 'last_generation', None) and m.last_generation.get('provider_id') == ident]}
+
+    def _claude_executable(self, provider: dict) -> str | None:
+        return self.executable(provider) if provider.get('command') else find_claude(None)
 
     def prewarm_catalogs(self) -> None:
         """Warm CLI model catalogs in background threads on server startup so the first send
@@ -221,6 +252,9 @@ class ProviderSettings:
         with self.lock:
             targets = {(p['kind'], self.executable(p)) for p in self.data['providers'].values()
                        if p['kind'] in ('codex', 'antigravity', 'grok-build')}
+            # Claude's list is only shown on the settings page; read ahead so it opens at once.
+            targets |= {('claude', self._claude_executable(p)) for p in self.data['providers'].values()
+                        if p['kind'] == 'claude'}
         for kind, exe in targets:
             if exe:
                 threading.Thread(target=self.catalog.for_turn, args=(kind, exe),

@@ -23,6 +23,9 @@ PROVIDER_EFFORTS = {
     'grok-build': ('low', 'medium', 'high'),
     'openai-compatible': EFFORTS,
 }
+# Offered only while Claude Code cannot be asked for its own list.
+CLAUDE_FALLBACK = (('claude-opus-5-6', 'Opus 5.6'), ('claude-fable-5-2', 'Fable 5.2'),
+                   ('claude-sonnet-5-6', 'Sonnet 5.6'), ('claude-haiku-5-5', 'Haiku 5.5'))
 
 
 class ModelCatalog:
@@ -227,6 +230,73 @@ class ModelCatalog:
 
             return {'models': list(models.values()), 'default_model': default_model,
                     'source': 'Antigravity CLI models /model', 'error': default_error}
+
+    def claude(self, exe: str | None, refresh: bool = False) -> dict:
+        """The models Claude Code offers this account. When it cannot be asked, the list falls
+        back to CLAUDE_FALLBACK so a model can still be picked."""
+        def fallback(error: str) -> dict:
+            return {'models': [{'id': ident, 'name': name, 'efforts': list(PROVIDER_EFFORTS['claude']),
+                                'default_effort': '', 'is_default': False} for ident, name in CLAUDE_FALLBACK],
+                    'default_model': '', 'source': '', 'error': error}
+
+        if not exe or not Path(exe).is_file():
+            return fallback('尚未找到 Claude Code 執行檔，先列出內建的模型；新模型可手動指定模型 ID。')
+        key = f'claude:{exe}'
+        with self._lock_for(key):
+            cached = self.cache.get(key)
+            if cached and not refresh and time.monotonic() - cached[0] < 300:
+                return cached[1]
+            try:
+                result = self._query_claude(exe)
+            except (OSError, ValueError, subprocess.SubprocessError):
+                result = fallback('無法向 Claude Code 讀取模型清單，先列出內建的模型；請確認已登入後重新讀取，新模型可手動指定模型 ID。')
+            self.cache[key] = (time.monotonic(), result)
+            return result
+
+    @staticmethod
+    def _query_claude(exe: str) -> dict:
+        # The initialize request is answered before any prompt exists: no conversation, no inference.
+        ask = json.dumps({'type': 'control_request', 'request_id': 'models',
+                          'request': {'subtype': 'initialize'}}) + '\n'
+        with tempfile.TemporaryDirectory(prefix='ai-story-models-') as work:
+            output = subprocess.run([exe, '-p', '--input-format', 'stream-json', '--output-format', 'stream-json',
+                                     '--verbose'], cwd=work, input=ask, stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL, encoding='utf-8', errors='replace', timeout=30,
+                                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)).stdout
+        rows = None
+        for line in output.splitlines():
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(event, dict) and event.get('type') == 'control_response':
+                rows = ((event.get('response') or {}).get('response') or {}).get('models')
+                break
+        if not isinstance(rows, list):
+            raise ValueError('CLI returned no model list')
+        models, default_model = {}, ''
+        for row in rows:
+            # An alias (opus, sonnet) moves with the CLI version, so the list keeps the full ID
+            # it resolves to and the label always matches the model that runs.
+            ident = row.get('resolvedModel') or row.get('value') or ''
+            if not isinstance(ident, str) or not re.fullmatch(r'claude-[a-z0-9][a-z0-9._-]{0,80}', ident):
+                continue
+            if row.get('value') == 'default':
+                default_model = ident
+                continue
+            name = row.get('displayName')
+            models.setdefault(ident, {
+                'id': ident, 'name': name[:80] if isinstance(name, str) and name else ident,
+                'efforts': [e for e in PROVIDER_EFFORTS['claude'] if e in (row.get('supportedEffortLevels') or [])],
+                'default_effort': '', 'is_default': False})
+        if not models:
+            raise ValueError('CLI returned no model IDs')
+        if default_model in models:
+            models[default_model]['is_default'] = True
+        else:
+            default_model = ''
+        return {'models': list(models.values()), 'default_model': default_model,
+                'source': 'Claude Code 回報的模型清單', 'error': ''}
 
     def codex(self, exe: str | None, refresh: bool = False) -> dict:
         if not exe or not Path(exe).is_file():

@@ -24,6 +24,7 @@ from greetings import (DEFAULT_GREETINGS, TALK_CHOICES, day_part, load_greetings
                        story_greeting, talk_greeting)
 from reply_format import BOOKS, CHOICES, CJK, HAN, KANA, TAG, TITLE, _spoken, book_choice, drop_work_notes, parse_reply, split_layout, swapped_layout, work_url
 from provider_runner import ProviderRunner, Cancelled, child_env, safeguards_flagged
+from providers import find_claude  # noqa: F401
 from story_cli import StorySessionUnavailable, run_story_cli
 from story_tools import ANTIGRAVITY_NOVEL_GUIDANCE, CHUNKED_SOURCE_PROVIDERS, StoryTools, STORY_EDIT_GUIDANCE, STORY_TOOL_GUIDANCE
 from storage import atomic_write
@@ -120,27 +121,6 @@ WRAPPER = re.compile(r'</?[a-z]+>')
 STAGE_NOTE = re.compile(r'(?:角色|人物)(?:的)?(?:口吻|語氣)')
 FORMAT_REMINDER = '（提醒：你上一則回覆的格式不對。每個區塊都是日文一行，下一行緊接這一句的中文字幕，再空一行寫下一個區塊；不要漏掉中文字幕，也不要把中文字幕集中寫在最後。）'
 CHINESE_REMINDER = '（提醒：你先前有一則回覆寫成了日文。日文只寫進故事稿；在聊天框對使用者說的每一句，包括寫稿途中回報進度，都用繁體中文。）'
-
-
-def find_claude(configured: str | None) -> str | None:
-    if configured and Path(configured).is_file():
-        return configured
-    found = shutil.which('claude')
-    if found:
-        return found
-    # The Claude desktop app keeps its own copy, one folder per version.
-    patterns = [
-        os.path.expandvars(r'%APPDATA%\Claude\claude-code\*\*\claude.exe'),
-        os.path.expandvars(r'%LOCALAPPDATA%\Claude-Data\*\claude-code\*\*\claude.exe'),
-        os.path.expanduser(r'~\.local\bin\claude.exe'),
-    ]
-    candidates = [p for pat in patterns for p in glob.glob(pat)]
-
-    def version(path: str):
-        m = re.search(r'claude-code[\\/](\d+)\.(\d+)\.(\d+)', path)
-        return tuple(int(x) for x in m.groups()) if m else (0, 0, 0)
-
-    return max(candidates, key=version) if candidates else None
 
 
 MEMORY_UPDATED = '\n\n（你記得的事更新了：以下是最新的筆記，取代之前給你的那份。）'

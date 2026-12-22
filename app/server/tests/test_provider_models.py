@@ -67,6 +67,45 @@ class ModelCatalogTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ModelCatalog._query_grok_build('grok.exe')
 
+    def test_claude_catalog_lists_full_model_ids_without_sending_a_prompt(self):
+        efforts = ['low', 'medium', 'high', 'xhigh', 'max']
+        rows = [
+            {'value': 'default', 'resolvedModel': 'claude-test-9-1', 'displayName': 'Default (recommended)',
+             'supportedEffortLevels': efforts},
+            {'value': 'opus', 'resolvedModel': 'claude-test-9-1', 'displayName': 'Test 9.1', 'supportedEffortLevels': efforts},
+            {'value': 'claude-test-9-0', 'resolvedModel': 'claude-test-9-0', 'displayName': 'Test 9', 'supportedEffortLevels': efforts},
+            {'value': 'claude-small-1', 'resolvedModel': 'claude-small-1', 'displayName': 'Small 1'},
+            {'value': 'sonnet', 'displayName': 'Alias only'},
+        ]
+        output = '\n'.join(['not json', json.dumps({'type': 'system', 'subtype': 'hook_started'}),
+                            json.dumps({'type': 'control_response', 'response': {'response': {'models': rows}}})])
+        with patch('provider_models.subprocess.run', return_value=Mock(stdout=output)) as run:
+            catalog = ModelCatalog._query_claude('claude.exe')
+        self.assertEqual(json.loads(run.call_args.kwargs['input'])['request'], {'subtype': 'initialize'})
+        self.assertEqual([(m['id'], m['name'], m['is_default']) for m in catalog['models']],
+                         [('claude-test-9-1', 'Test 9.1', True), ('claude-test-9-0', 'Test 9', False),
+                          ('claude-small-1', 'Small 1', False)])
+        self.assertEqual(catalog['default_model'], 'claude-test-9-1')
+        self.assertEqual(catalog['models'][0]['efforts'], ['low', 'medium', 'high', 'max'])
+        self.assertEqual(catalog['models'][2]['efforts'], [])
+        with patch('provider_models.subprocess.run', return_value=Mock(stdout='Please log in.')):
+            with self.assertRaises(ValueError):
+                ModelCatalog._query_claude('claude.exe')
+
+    def test_claude_catalog_falls_back_to_the_built_in_list_and_caches_a_reading(self):
+        catalog = ModelCatalog()
+        missing = catalog.claude(None)
+        self.assertTrue(missing['models'] and missing['error'])
+        with tempfile.NamedTemporaryFile(suffix='.exe') as exe:
+            with patch.object(catalog, '_query_claude', side_effect=subprocess.TimeoutExpired('claude', 30)):
+                failed = catalog.claude(exe.name)
+            self.assertEqual(failed['models'], missing['models'])
+            self.assertIn('無法向 Claude Code 讀取', failed['error'])
+            with patch.object(catalog, '_query_claude', return_value=CATALOG) as query:
+                self.assertEqual(catalog.claude(exe.name, True), CATALOG)
+                self.assertEqual(catalog.claude(exe.name), CATALOG)
+            self.assertEqual(query.call_count, 1)
+
     def test_grok_build_reads_long_utf8_prompt_from_a_temporary_file(self):
         proc = cli_proc('連線成功')
         prompt = '測試長篇故事' * 10000
@@ -177,10 +216,44 @@ class ModelCatalogTests(unittest.TestCase):
                 return str(fake_exe) if provider['kind'] == 'antigravity' else None
 
             with patch.object(ProviderSettings, 'executable', side_effect=fake_exec), patch.object(
-                    settings.catalog, 'for_turn', side_effect=fake_for_turn) as call:
+                    settings.catalog, 'for_turn', side_effect=fake_for_turn) as call, patch(
+                    'providers.find_claude', return_value='claude.exe'):
                 settings.prewarm_catalogs()
                 self.assertTrue(done.wait(3))
-            self.assertEqual(call.call_args_list, [((('antigravity', str(fake_exe))), {})])
+                for _ in range(300):
+                    if call.call_count == 2:
+                        break
+                    time.sleep(.01)
+            self.assertCountEqual(call.call_args_list, [((('antigravity', str(fake_exe))), {}),
+                                                        ((('claude', 'claude.exe')), {})])
+
+    def test_claude_settings_page_gets_the_list_at_hand_and_waits_only_for_a_refresh(self):
+        with tempfile.TemporaryDirectory() as temp, tempfile.NamedTemporaryFile(suffix='.exe') as exe:
+            settings = ProviderSettings(Path(temp), {})
+            newer = {**CATALOG, 'source': 'renewed'}
+            renewed = threading.Event()
+            with patch('providers.find_claude', return_value=exe.name):
+                with patch.object(settings.catalog, '_query_claude', return_value=CATALOG):
+                    self.assertEqual(settings.model_info('claude')['source'], CATALOG['source'])
+                key = f'claude:{exe.name}'
+                settings.catalog.cache[key] = (settings.catalog.cache[key][0] - 301, CATALOG)
+
+                def slow(_exe):
+                    renewed.wait(3)
+                    return newer
+
+                with patch.object(settings.catalog, '_query_claude', side_effect=slow) as query:
+                    self.assertEqual(settings.model_info('claude')['source'], CATALOG['source'])
+                    renewed.set()
+                    for _ in range(300):
+                        if not settings.catalog.renewing:
+                            break
+                        time.sleep(.01)
+                    self.assertEqual(query.call_count, 1)
+                    self.assertEqual(settings.model_info('claude')['source'], 'renewed')
+                with patch.object(settings.catalog, '_query_claude', return_value=CATALOG) as query:
+                    self.assertEqual(settings.model_info('claude', True)['source'], CATALOG['source'])
+                    self.assertEqual(query.call_count, 1)
 
     def test_antigravity_resolves_variants_and_does_not_inherit_unsupported_talk_effort(self):
         with patch('provider_models.subprocess.run', side_effect=agy_report):
@@ -366,9 +439,10 @@ class ModelSettingsAPITests(unittest.TestCase):
         mode = self.app.state.players['gpt'].state.runtime.chat.mode('talk')
         mode._request_provider = {'id': 'codex', 'kind': 'codex'}
         mode._record_generation({'model': 'test-main', 'reasoning_effort': 'high', 'reported_model': ''})
-        info = self.client.get('/api/ai-settings/claude/models').json()
-        self.assertEqual(info['recent'], [])
         store = mode.hub.providers
+        with patch.object(store.catalog, 'claude', return_value=CATALOG):
+            info = self.client.get('/api/ai-settings/claude/models').json()
+        self.assertEqual(info['recent'], [])
         with patch.object(store.catalog, 'codex', return_value=CATALOG):
             info = self.client.get('/api/ai-settings/codex/models').json()
         self.assertEqual(info['recent'][0]['model'], 'test-main')

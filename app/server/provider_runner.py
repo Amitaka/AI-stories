@@ -15,7 +15,7 @@ import threading
 import time
 from urllib.parse import urlsplit
 
-from providers import ProviderSettings, antigravity_env
+from providers import ProviderSettings, antigravity_env, current_claude
 from story_tools import story_tool_definitions
 
 
@@ -492,6 +492,7 @@ def speak_once(providers, claude, speaker, mode, system, prompt, timeout, owner=
     set before the call starts or the call is stopped."""
     if cancel is not None and cancel.is_set():
         raise Cancelled()
+    claude = current_claude(claude)
     provider = providers.resolve(speaker, mode)
     problem = providers.problem(provider, claude)
     if problem:

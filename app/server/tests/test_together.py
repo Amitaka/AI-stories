@@ -163,6 +163,11 @@ class TogetherTests(unittest.TestCase):
             FakeRunner.blocked.set()
         if self.manager.worker:
             self.manager.worker.join(4)
+        # A book told to the end is digested in the background; it writes into the folder
+        # that is removed next, so let it finish first.
+        for player in self.app.state.players.values():
+            for summarized in list(player.state.runtime.discuss.summaries.values()):
+                summarized.wait(4)
 
     def start(self, index=0, **extra):
         previous_calls = len(FakeRunner.calls)

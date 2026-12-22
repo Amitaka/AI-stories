@@ -10,7 +10,7 @@ import chat
 import chat_images
 from chat import MODES, SPECS, CharacterChat
 from discuss import DiscussMode
-from providers import ProviderSettings
+from providers import ProviderSettings, current_claude
 from trpg import TrpgChat
 
 STREAM_LIMIT = 600
@@ -28,7 +28,8 @@ class ChatHub:
         self.on_voice = on_voice or (lambda lines, queue: None)
         # A book was published: queue its recordings.
         self.on_publish = on_publish or (lambda story_id: None)
-        self.claude = chat.find_claude(config.get('claude_path'))
+        self.claude_path = config.get('claude_path')
+        self._claude = chat.find_claude(self.claude_path)
         self.providers = config.get('provider_settings') or ProviderSettings(root, config)
         self.character_id = config.get('character_id', 'claude')
         # Every character's shelf ({'id', 'name', 'stories'}), for 撞書; the player fills it in.
@@ -37,6 +38,11 @@ class ChatHub:
         self.modes['discuss'] = DiscussMode(self, root, config)
         self.modes['trpg'] = TrpgChat(self, root, config)
         self.providers.hubs.append(self)
+
+    @property
+    def claude(self) -> str | None:
+        self._claude = current_claude(self._claude, self.claude_path)
+        return self._claude
 
     def mode(self, name: str) -> CharacterChat:
         return self.modes.get(name) or self.modes['story']

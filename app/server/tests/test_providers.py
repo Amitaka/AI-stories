@@ -37,6 +37,21 @@ class ClaudeLoginTests(unittest.TestCase):
         self.assertFalse(claude_login_expired(''))
         self.assertFalse(claude_login_expired('[]'))
 
+    def test_a_path_the_desktop_app_update_removed_is_looked_up_again(self):
+        # The desktop app swaps its version folder when it updates, while the server keeps running.
+        with tempfile.TemporaryDirectory() as tmp:
+            old, new = Path(tmp) / '2.1.1/claude.exe', Path(tmp) / '2.1.2/claude.exe'
+            new.parent.mkdir()
+            new.write_bytes(b'')
+            with patch.object(providers, 'find_claude', return_value=str(new)) as find:
+                self.assertEqual(providers.current_claude(str(old)), str(new))
+                self.assertEqual(providers.current_claude(str(new)), str(new))
+                self.assertEqual(providers.current_claude('claude.exe'), 'claude.exe')
+                self.assertIsNone(providers.current_claude(None))
+                self.assertEqual(find.call_count, 1)
+            with patch.object(providers, 'find_claude', return_value=None):
+                self.assertEqual(providers.current_claude(str(old)), str(old))
+
     def test_a_safety_refusal_is_explained_in_chinese_with_the_model_named(self):
         from chat import CharacterChat as ChatMode
         from provider_runner import safeguards_flagged
