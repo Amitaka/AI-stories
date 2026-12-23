@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager
 import uvicorn
 from fastapi import FastAPI, Body, HTTPException, Request
 from fastapi.staticfiles import StaticFiles
-from characters import load_characters
+from characters import load_characters, spoken_names
 from cowrite_store import Works
 from greetings import load_greetings, title_line
 from persona import relation_labels
@@ -49,6 +49,7 @@ def create_app(root: Path = ROOT, broker=None, config=None, *, recording_stories
     cfg = {**cfg, 'provider_settings': ProviderSettings(root, cfg)}
     characters = load_characters(root)
     cfg['together_locks'] = {c['id']: threading.Lock() for c in characters}
+    cfg['spoken_names'] = spoken_names(characters)
     # One store for all five: the manuscripts are the listener's, not any one character's.
     cfg['works'] = Works(Path(cfg.get('project_root', root)) / 'works')
     # The model is only loaded when somebody has a voice to speak with.

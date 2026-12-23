@@ -27,9 +27,20 @@ def load_characters(root: Path = ROOT) -> list[dict]:
         raise ValueError('No character manifests found')
     return result
 
+def spoken_names(characters: list[dict]) -> list[tuple[str, str]]:
+    """The rooms whose Japanese name is not their Chinese one (`room_ja` beside `room`), longest
+    first. A spoken line that kept the Chinese name is said by the Japanese one: the voice would
+    otherwise guess a reading for the characters anew each time."""
+    found = {c['room']: c['room_ja'] for c in characters
+             if c.get('room') and c.get('room_ja') and c['room'] != c['room_ja']}
+    return sorted(found.items(), key=lambda pair: -len(pair[0]))
+
+
 class CharacterEngine:
     def __init__(self, broker, config: dict):
         self.broker = broker
+        # Every character's room, not only hers: a guest says the host's room in her own voice.
+        self.spoken_names = list(config.get('spoken_names') or ())
         self.character_id = config['character_id']
         self.voice = Path(config['voice']).resolve()
         self.references = voice_references(self.voice)
@@ -43,6 +54,10 @@ class CharacterEngine:
     def request(self, path, text, emotion, priority):
         if self.silent:
             return self._request_silence(Path(path), text, priority)
+        # A fallback for lines the checks do not reach (a guest naming the host's room): only what
+        # the voice is given changes, the line on screen and its file keep what was written.
+        for name, reading in self.spoken_names:
+            text = text.replace(name, reading)
         return self.broker.request(path, text, emotion, priority, voice=str(self.voice),
                                    character_id=self.character_id)
 

@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from characters import CharacterEngine
+from characters import CharacterEngine, spoken_names
 from main import create_app, load_config
 from tts_config import SILENT_PROFILE, audio_profile, voice_references
 from tts_engine import BACKGROUND, LATER, NOW, SOON, TTSEngine
@@ -99,6 +99,23 @@ class SilentEngineTests(unittest.TestCase):
             self.assertFalse(engine.silent)
             engine.request(root / 'line.ogg', 'こんにちは。', 'neutral', NOW)
             broker.request.assert_called_once()
+
+    def test_a_room_with_a_fixed_reading_is_said_by_it(self):
+        names = spoken_names([{'room': '橙花書房', 'room_ja': '橘の書斎'}, {'room': '白龍雲居'},
+                              {'room': '星貓觀測室', 'room_ja': '星貓觀測室'}])
+        self.assertEqual(names, [('橙花書房', '橘の書斎')])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            write_wav(root / 'voice_reference/voice.wav')
+            broker = Mock()
+            # A guest's engine too: the table is every character's rooms.
+            engine = CharacterEngine(broker, {'character_id': 'deepseek', 'voice': str(root / 'voice_reference/voice.wav'),
+                                              'spoken_names': names})
+            path = root / 'line.ogg'
+            engine.request(path, 'ようこそ、橙花書房へ。', 'neutral', NOW)
+            engine.request(path, '白龍雲居の話ですわ。', 'neutral', NOW)
+            self.assertEqual([call.args[:2] for call in broker.request.call_args_list],
+                             [(path, 'ようこそ、橘の書斎へ。'), (path, '白龍雲居の話ですわ。')])
 
     def test_the_model_is_not_loaded_when_nobody_has_a_voice(self):
         with tempfile.TemporaryDirectory() as directory:

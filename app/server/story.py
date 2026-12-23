@@ -376,7 +376,8 @@ def _short_sentences(ja: str) -> tuple[int, int]:
 
 def overuse_issues(story: Story) -> list[str]:
     """Parts that break a writing habit limit from the character's character.json: a pet word said
-    too often ("word_limits": {word: times per part, or {"limit": times, "hint": how to fix}}), too
+    too often ("word_limits": {word: times per part, or {"limit": times, "hint": how to fix}}), her
+    room named in a Japanese line by its Chinese name when it has a Japanese one ("room_ja"), too
     few lines where someone speaks ("quote_lines": fewest lines with 「 in a part of at least
     QUOTE_MIN_BLOCKS blocks), lines all of one length ("short_lines": fewest lines of at most
     SHORT_LINE characters in such a part), too many or too few pauses ("commas_per_sentence":
@@ -392,6 +393,7 @@ def overuse_issues(story: Story) -> list[str]:
     except (OSError, ValueError):
         return []
     limits = config.get('word_limits') or {}
+    room, room_ja = config.get('room'), config.get('room_ja')
     share = config.get('short_sentence_share')
     quotes = config.get('quote_lines')
     short_lines = config.get('short_lines')
@@ -404,6 +406,9 @@ def overuse_issues(story: Story) -> list[str]:
     for part, segments in parts.items():
         if any(f'{s.index:04d}-{s.key}{VOICE_EXT}' in recorded for s in segments):
             continue
+        if room and room_ja and room != room_ja and (lines := [s.ja for s in segments if room in s.ja]):
+            found.append(f'第 {part} 段的日文行寫了「{room}」，那是中文名，語音念不出固定的音。日文行改成「{room_ja}」，'
+                         f'字幕照舊寫「{room}」：' + ' ／ '.join(line[:40] for line in lines[:WORD_LIMIT_EXAMPLES]))
         for word, limit in limits.items():
             hint = '留下最需要的，其餘換別的接法或拆成兩句，意思不變'
             if isinstance(limit, dict):

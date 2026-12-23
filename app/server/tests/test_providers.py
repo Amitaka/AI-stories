@@ -784,6 +784,25 @@ class TransportTests(unittest.TestCase):
                                          'text': '雨はやみません。\n雨沒有停。\n\n少し寒いですけれど、平気ですわ。\n有點冷，但不要緊。\n'})
             self.assertTrue(tools.execute('check_story', {'id': 'rain'})['ok'])
 
+    def test_check_story_wants_the_rooms_japanese_name_in_japanese_lines(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            character = root / 'characters/claude'
+            folder = character / 'stories'
+            folder.mkdir(parents=True)
+            (character / 'character.json').write_text(json.dumps({'room': '橙花書房', 'room_ja': '橘の書斎'}), encoding='utf-8')
+            tools = StoryTools(root, folder, Mock(), {}, ProviderRunner({'kind': 'codex'}))
+            meta = {'title': '雨', 'kind': 'original', 'summary': '測試', 'category': '奇幻'}
+            tools.execute('write_file', {'path': 'rain/meta.json', 'text': json.dumps(meta)})
+            tools.execute('write_file', {'path': 'rain/glossary.md', 'text': '| 原文 | 日文稿 | 中文字幕 | 避免寫法 | 說明 |\n'})
+            tools.execute('write_file', {'path': 'rain/parts/01.txt', 'text': 'ようこそ、橙花書房へ。\n歡迎來到橙花書房。\n'})
+            result = tools.execute('check_story', {'id': 'rain'})
+            self.assertFalse(result['ok'])
+            self.assertIn('日文行改成「橘の書斎」', result['issues'][-1])
+            # The subtitle keeps the Chinese name.
+            tools.execute('write_file', {'path': 'rain/parts/01.txt', 'text': 'ようこそ、橘の書斎へ。\n歡迎來到橙花書房。\n'})
+            self.assertTrue(tools.execute('check_story', {'id': 'rain'})['ok'])
+
     def test_check_story_rejects_a_part_told_as_a_report(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

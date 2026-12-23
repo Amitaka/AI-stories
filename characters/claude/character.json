@@ -3,6 +3,7 @@
   "name": "Claude",
   "accent": "#d99058",
   "room": "橙花書房",
+  "room_ja": "橘の書斎",
   "ambient": "rain-on-window",
   "persona": "persona.md",
   "word_limits": { "けれど": 1 },
