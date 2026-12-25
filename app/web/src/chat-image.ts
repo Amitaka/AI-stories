@@ -11,8 +11,8 @@ export function canAttachImage(mode: ChatMode, vision: ChatVision) {
   return imageMode(mode) && vision[mode] === true
 }
 
-export function chatSendBody(mode: ChatMode, text: string, length: number, image?: string) {
-  if (mode === 'story') return { mode, text, length }
+export function chatSendBody(mode: ChatMode, text: string, length: number, image?: string, fresh = false) {
+  if (mode === 'story') return fresh ? { mode, text, length, fresh } : { mode, text, length }
   if (image && imageMode(mode)) return { mode, text, image }
   return { mode, text }
 }

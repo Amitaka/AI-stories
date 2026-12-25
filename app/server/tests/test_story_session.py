@@ -183,6 +183,37 @@ class FoldTests(unittest.TestCase):
         self.assertFalse((self.story.dir / 'folded').exists())
         self.assertNotIn('fold', [e['type'] for e in self.story.log])
 
+    def test_asking_for_the_next_part_from_the_shelf_starts_clean(self):
+        more = '我聽完《神之眼與銀之針》(stories/a) 了，想繼續聽後續'
+        # Nothing written here yet: the request stays where it is.
+        self.send('推薦幾本')
+        self.story.session_id = 'picking'
+        self.send(more, fresh=True)
+        self.assertEqual(self.story.session_id, 'picking')
+        self.assertNotIn('fold', [e['type'] for e in self.story.log])
+        self.story.reset()
+        # The conversation that wrote a part is put away; the request is the new one's first line.
+        self.write_the_book()
+        self.send(more, fresh=True)
+        self.assertIsNone(self.story.session_id)
+        self.assertIsNone(self.story.book)
+        self.assertEqual([e['type'] for e in self.story.log], ['fold', 'user'])
+        self.assertEqual(self.users(), [more])
+        self.assertIn('(stories/a)', self.story._prompt(more))
+        # Asked again before the part is written (it failed): no second fold.
+        self.send(more, fresh=True)
+        self.assertEqual(len(self.users()), 2)
+        # 接回去 sends it to the old conversation, which keeps it.
+        self.story.reset()
+        self.write_the_book()
+        self.send(more, fresh=True)
+        with patch.object(chat.threading, 'Thread'):
+            self.assertEqual(self.story.unfold(), {'ok': True})
+        with self.hub.cond:
+            self.story.busy = False
+        self.assertEqual(self.story.session_id, 'book-a')
+        self.assertEqual(self.users(), ['想聽カクヨム的《神の眼と銀の鍼》', more])
+
     def test_nothing_folds_before_a_book_is_written(self):
         self.send('推薦幾本')
         self.story.session_id = 'picking'

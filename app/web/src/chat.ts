@@ -482,7 +482,8 @@ export class ChatPanel {
     }
   }
 
-  async send(text: string, mode: ChatMode = this.mode, retry?: ChatEvent) {
+  /** `fresh`: 「聽後續」 — a 點故事 conversation that already wrote a part is put away first. */
+  async send(text: string, mode: ChatMode = this.mode, retry?: ChatEvent, fresh = false) {
     if (mode === 'discuss' && this.pickingRange) return
     text = text.trim()
     const pending = !retry && mode === this.mode ? this.pendingImage : undefined
@@ -491,7 +492,7 @@ export class ChatPanel {
     const draft = mode === this.mode ? this.dockInput.value : undefined
     this.sending.add(mode)
     this.renderAttachment()
-    const res = await this.post('/api/chat', chatSendBody(mode, text, this.storyLength, retry?.image ?? pending?.id))
+    const res = await this.post('/api/chat', chatSendBody(mode, text, this.storyLength, retry?.image ?? pending?.id, fresh))
     this.sending.delete(mode)
     if (res.ok) {
       if (pending && this.pendingImage === pending) this.clearImage()

@@ -24,6 +24,8 @@ test('chat body carries one image id for talk or discuss and keeps existing text
   assert.deepEqual(chatSendBody('talk', '早安', 30), { mode: 'talk', text: '早安' })
   assert.deepEqual(chatSendBody('discuss', '這一幕', 30), { mode: 'discuss', text: '這一幕' })
   assert.deepEqual(chatSendBody('story', '想聽故事', 30, 'image-a'), { mode: 'story', text: '想聽故事', length: 30 })
+  assert.deepEqual(chatSendBody('story', '想聽後續', 30, undefined, true), { mode: 'story', text: '想聽後續', length: 30, fresh: true })
+  assert.deepEqual(chatSendBody('talk', '早安', 30, undefined, true), { mode: 'talk', text: '早安' })
   assert.deepEqual(chatSendBody('trpg', '擲骰', 30, 'image-a'), { mode: 'trpg', text: '擲骰' })
 })
 

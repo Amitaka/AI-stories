@@ -564,6 +564,8 @@ def create_player(cfg: dict, broker, character_lookup=None, character_ids=None):
         mode = _mode(body)
         if mode in chat_images.IMAGE_MODES and body.get('image'):
             return ctx.chat.mode(mode).send(str(body.get('text', '')), body.get('length'), image=body['image'])
+        if mode == 'story' and body.get('fresh') is True:
+            return ctx.chat.mode(mode).send(str(body.get('text', '')), body.get('length'), fresh=True)
         return ctx.chat.mode(mode).send(str(body.get('text', '')), body.get('length'))
 
     def _image_mode(mode: str):

@@ -97,21 +97,22 @@ export function moreLabel(story: BookInfo) {
 /**
  * Ask for the next part of a book. The message names the story folder, so a fresh 點故事
  * conversation finds it from meta.json and parts/ without the old deps.chat. A conversation left on
- * another book (or on picking one) starts over first, so she does not go on with that one.
+ * another book (or on picking one) starts over first, so she does not go on with that one; one
+ * that already wrote a part of this book is put away by the server (`fresh`), and can be brought back.
  */
 export async function requestMore(story: BookInfo, finished: boolean) {
   await sendRequest(story.id, 'continue')
   await askAboutBook(story.id, finished
     ? `我聽完《${story.title}》(stories/${story.id}) 了，想繼續聽後續`
-    : `想聽《${story.title}》(stories/${story.id}) 的後續`)
+    : `想聽《${story.title}》(stories/${story.id}) 的後續`, true)
 }
 
 /** Say something about a book in the story chat, starting over if the chat was on another book. */
-export async function askAboutBook(id: string, text: string) {
+export async function askAboutBook(id: string, text: string, fresh = false) {
   const current = deps.chat.info('story')
   if (current.turns > 0 && current.book !== id)
     await deps.chat.reset('story')
-  startChat('story', text)
+  startChat('story', text, fresh)
 }
 
 /** Ask for a book that is not on the shelf yet, in a story chat of its own. */
@@ -177,11 +178,11 @@ function booklistDeps() {
 $('.shelf-intro [data-open]').onclick = () => startChat('story')
 
 /** Close the shelf and talk to the character in that mode, optionally saying something first. */
-export function startChat(mode: ChatMode, text?: string) {
+export function startChat(mode: ChatMode, text?: string, fresh = false) {
   togglePanel('#panel-library', false)
   deps.chat.show(mode)
   if (text)
-    void deps.chat.send(text, mode)
+    void deps.chat.send(text, mode, undefined, fresh)
 }
 
 let discussBooks: DiscussBook[] = []

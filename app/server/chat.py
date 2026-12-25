@@ -597,9 +597,11 @@ class CharacterChat:
                 proc.wait()
 
     # ---- running claude ------------------------------------------------------------------------
-    def send(self, text: str, length=None, keep: bool = False, image=None) -> dict:
+    def send(self, text: str, length=None, keep: bool = False, image=None, fresh: bool = False) -> dict:
         """`keep`: stay in this conversation even if the request is about another book.
-        `image`: the id of an uploaded picture this message brings (閒聊 and 讀後討論)."""
+        `image`: the id of an uploaded picture this message brings (閒聊 and 讀後討論).
+        `fresh`: 「聽後續」 — the next part of a book this conversation already put on the shelf is
+        written in a new conversation, which reads the book from its folder."""
         if image and not self.sees_images():
             return {'ok': False, 'reason': 'no-vision', 'message': chat_images.ERRORS['no-vision']}
         if image and not self.image_path(image):
@@ -611,7 +613,7 @@ class CharacterChat:
         if failure:
             return failure
         if self.spec.name == 'story':
-            if not keep and self._done_with_book(text):
+            if not keep and (self._done_with_book(text) or (fresh and self._wrote_a_part())):
                 self._fold()
             elif any(e['type'] == 'user' for e in self.log):
                 # Said something more in the new conversation: the one put away is gone for good.
@@ -768,6 +770,11 @@ class CharacterChat:
         offered = next(((e.get('choices') or []) + [book_choice(b) for b in e.get('books') or []]
                         for e in reversed(self.log) if e['type'] == 'hinata'), [])
         return not same_book(text, book, titles, offered, book_work(self._stories_dir(), book))
+
+    def _wrote_a_part(self) -> bool:
+        """This conversation has put a part of a book on the shelf: what it holds is the writing of
+        that part, which the next one does not need."""
+        return bool(self.book) and any(e['type'] == 'user' for e in self.log)
 
     def _fold(self):
         """Put the conversation about the finished book away (it can be brought back once) and
