@@ -10,7 +10,7 @@ import sys
 from tempfile import NamedTemporaryFile
 
 import chat_images
-from story import ADAPTED, BOOK_CATEGORIES, CHINESE_ONLY, source_ref, adopt_figures, glossary_issues, load_story, overuse_issues, part_files
+from story import ADAPTED, BOOK_CATEGORIES, CHINESE_ONLY, source_ref, adopt_figures, glossary_issues, kana_issues, load_story, overuse_issues, part_files
 
 UNSPEAKABLE = re.compile(r'[()（）\[\]【】※★☆♪♡♥→←#＃*＊_~〜]|https?://|[\U0001F300-\U0001FAFF☀-➿]')
 PART_PATH = r'[\w-]+/parts/\d{2,3}\.txt'
@@ -355,6 +355,7 @@ class StoryTools:
                 issues.append('中文字幕疑似仍是日文。')
             issues += adopt_figures(story)
             issues += glossary_issues(story)
+            issues += kana_issues(story)
             issues += overuse_issues(story)
             if issues:
                 return {'ok': False, 'issues': issues}

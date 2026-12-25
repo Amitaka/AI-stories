@@ -44,7 +44,7 @@ _FOLDER = re.compile(r'\(stories/([\w-]+)\)')
 _WORK = re.compile(r'(?:ncode|novel18)\.syosetu\.com/(n\d+[a-z]+)|kakuyomu\.jp/works/(\d+)', re.I)
 
 
-def _when(event: dict) -> float | None:
+def said_at(event: dict) -> float | None:
     try:
         return time.mktime(time.strptime(f'{event["memory_date"]} {event["at"]}', '%Y-%m-%d %H:%M'))
     except (KeyError, TypeError, ValueError, OverflowError):
@@ -68,7 +68,7 @@ def chat_tail(log: list[dict], seen: int | None, fresh: bool, now: float | None 
     if not fresh and type(seen) is int:
         rows = [e for e in rows if e['memory_event'] > seen]
     now = time.time() if now is None else now
-    rows = [e for e in rows if (t := _when(e)) is not None and now - t <= CARRY_HOURS * 3600]
+    rows = [e for e in rows if (t := said_at(e)) is not None and now - t <= CARRY_HOURS * 3600]
     rows = [e for e in rows[-CARRY_LINES:] if _spoken(e)]
     if not any(e['type'] == 'user' for e in rows):
         return '', latest

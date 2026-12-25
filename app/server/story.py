@@ -374,6 +374,42 @@ def _short_sentences(ja: str) -> tuple[int, int]:
     return sum(len(s) <= SHORT_SENTENCE for s in sentences), len(sentences)
 
 
+# A part whose ordinary words are spelled in hiragana (やみ for 闇, 地めん for 地面): the voice has to
+# guess the word and its accent, so the same word comes out differently from line to line. Normal
+# prose in the library sits near 30% and never under 18%.
+KANJI_SHARE_MIN = 0.17
+KANJI_SHARE_MIN_CHARS = 200
+KANJI_SHARE_EXAMPLES = 3
+_SCRIPT_KANJI = re.compile(r'[一-鿿々]')
+_HIRAGANA = re.compile(r'[ぁ-ゖ]')
+
+
+def kana_issues(story: Story) -> list[str]:
+    """Parts whose Japanese lines have too few kanji among kanji and hiragana. Katakana is left
+    out of the count: names the glossary spells in kana are right as they are. Parts with recorded
+    audio are left alone, like the writing habit limits."""
+    if not needs_glossary(story.meta):
+        return []
+    recorded = {p.name for p in (story.path.parents[1] / 'output' / 'stories' / story.id).glob('*/*' + VOICE_EXT)}
+    parts: dict[int, list[Segment]] = {}
+    for s in story.segments:
+        parts.setdefault(s.part, []).append(s)
+    found = []
+    for part, segments in parts.items():
+        if any(f'{s.index:04d}-{s.key}{VOICE_EXT}' in recorded for s in segments):
+            continue
+        counts = [(len(_SCRIPT_KANJI.findall(s.ja)), len(_HIRAGANA.findall(s.ja))) for s in segments]
+        kanji, hiragana = sum(c[0] for c in counts), sum(c[1] for c in counts)
+        if kanji + hiragana < KANJI_SHARE_MIN_CHARS or kanji / (kanji + hiragana) >= KANJI_SHARE_MIN:
+            continue
+        thin = sorted(zip(segments, counts), key=lambda pair: pair[1][0] / max(1, sum(pair[1])))
+        found.append(f'第 {part} 段的日文行，漢字只佔漢字加平假名的 {kanji / (kanji + hiragana):.0%}，至少 {KANJI_SHARE_MIN:.0%}。'
+                     f'普通的詞寫成了平假名，語音分不出是哪個詞，同一個詞每句念得不一樣：照一般日文小說的寫法把漢字寫回來'
+                     f'（やみ→闇、かご→加護、地めん→地面），句子不用改寫，字幕不動；術語表定為假名的名字照舊。例如：'
+                     + ' ／ '.join(s.ja[:40] for s, _ in thin[:KANJI_SHARE_EXAMPLES]))
+    return found
+
+
 def overuse_issues(story: Story) -> list[str]:
     """Parts that break a writing habit limit from the character's character.json: a pet word said
     too often ("word_limits": {word: times per part, or {"limit": times, "hint": how to fix}}), her

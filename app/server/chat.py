@@ -37,7 +37,7 @@ from wishlist import Wishlist, wish_memory, wish_note
 from discussed import Discussed
 from picking import picking_note
 from telling import Telling, telling_note, typed as typed_request
-from story_session import FOLD_FILES, FOLDED, PREVIOUS, book_titles, book_work, chat_tail, discuss_tail, same_book
+from story_session import CARRY_HOURS, FOLD_FILES, FOLDED, PREVIOUS, book_titles, book_work, chat_tail, discuss_tail, said_at, same_book
 from stats import ListenLog, TOPIC_RULE, split_topics
 from writing_memory import writing_note
 from talk_memory import TalkMemory, SYSTEM as MEMORY_SYSTEM, about_user, injection as memory_injection, transcript as memory_transcript
@@ -50,6 +50,8 @@ log = logging.getLogger('chat')
 _PART_FILE = re.compile(r'stories[\\/]+([^\\/]+)[\\/]+parts[\\/]+(\d+)\.txt$')
 _STORY_ARG = re.compile(r'ai-story\s+check\s+([\w-]+)')
 HISTORY_LIMIT = 200
+# 閒聊 whose last line is older than this starts anew at startup: what 點故事 no longer calls 「剛才的閒聊」.
+TALK_REST = CARRY_HOURS * 3600
 MODES = ('story', 'talk', 'discuss', 'trpg')
 PERSISTED = ('user', 'hinata', 'error', 'fold')
 MEMORY_INTERVAL = 20
@@ -186,6 +188,10 @@ class CharacterChat:
         if spec.name != 'discuss' and not any(e.get('type') == 'user' for e in history):
             # Only an unanswered greeting: say a fresh one in this character's voice and time of day.
             history = []
+        if spec.name == 'talk':
+            self._memory_seq = max([self._memory_seq, *(e.get('memory_event', 0) for e in self._left())])
+            if history and self._long_ago(history):
+                history = self._put_away(history)
         history = self._own_opening(history)
         started = False
         for e in history:
@@ -203,6 +209,47 @@ class CharacterChat:
             self._greet(live=False)
         elif self.memory:
             self._save_history()
+
+    # ---- 閒聊 left alone for hours starts anew when the player is opened again ---------------------
+    def _left(self) -> list[dict]:
+        """What was said in a 閒聊 put away at startup that the notes have not read yet."""
+        try:
+            left = json.loads((self.dir / 'left.json').read_text(encoding='utf-8'))
+        except (OSError, json.JSONDecodeError):
+            return []
+        return [e for e in left if isinstance(e, dict)] if isinstance(left, list) else []
+
+    def _long_ago(self, history: list[dict]) -> bool:
+        """Whether the last thing said in this conversation is more than TALK_REST old."""
+        said = next((said_at(e) for e in reversed(history) if e.get('type') in ('user', 'hinata')), None)
+        if said is None:
+            # Saved before messages carried their day: go by when the file was last written.
+            try:
+                said = (self.dir / 'history.json').stat().st_mtime
+            except OSError:
+                return False
+        return time.time() - said > TALK_REST
+
+    def _put_away(self, history: list[dict]) -> list[dict]:
+        """Start anew, as 「重新開始」 does. What the notes have not read waits in left.json until
+        flush_memory has written it down, so a startup that cannot reach the model loses nothing."""
+        started = False
+        for e in history:
+            started = started or e.get('type') == 'user'
+            if started and e.get('type') in ('user', 'hinata'):
+                e.setdefault('memory_event', self._memory_seq + 1)
+                self._memory_seq = max(self._memory_seq, e['memory_event'])
+        through = self.memory.snapshot()[2]
+        said = [e for i, e in enumerate(history) if e.get('type') in ('user', 'hinata')
+                and not (e['type'] == 'user' and i + 1 < len(history) and history[i + 1].get('type') == 'error')]
+        unread = [e for e in [*self._left(), *said] if e.get('memory_event', 0) > through]
+        if unread:
+            (self.dir / 'left.json').write_text(json.dumps(unread, ensure_ascii=False, indent=1), encoding='utf-8')
+        for name in ('session.json', 'history.json', 'api-story.json'):
+            (self.dir / name).unlink(missing_ok=True)
+        shutil.rmtree(self.dir / 'images', ignore_errors=True)
+        self.session_id = self.provider_fingerprint = self.title = self.memory_seen = None
+        return []
 
     def _make_memory(self):
         # 點故事 keeps no memory of the conversation, only what was asked of her storytelling.
@@ -436,7 +483,12 @@ class CharacterChat:
             if self.busy or self._resetting or self._memory_pending:
                 return
             through = self.memory.snapshot()[2]
-            pending = [dict(e) for e in self._context_log() if e.get('memory_event', 0) > through]
+            left = [e for e in self._left() if e.get('memory_event', 0) > through]
+            if not any(e.get('type') == 'user' for e in left):
+                # The conversation put away at startup is in the notes (or had nothing for them).
+                left = []
+                (self.dir / 'left.json').unlink(missing_ok=True)
+            pending = [*left, *(dict(e) for e in self._context_log() if e.get('memory_event', 0) > through)]
         if self._worth_reading(pending):
             self._start_memory_job(lambda: self._consolidate_memory(events=pending))
 

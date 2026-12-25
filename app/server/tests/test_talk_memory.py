@@ -219,6 +219,81 @@ class TalkMemoryTests(unittest.TestCase):
             fresh.flush_memory()  # a greeting alone never becomes new memories
             complete.assert_not_called()
 
+    def age(self, seconds, mode=None):
+        """Make everything said so far in the saved conversation `seconds` old."""
+        path = (mode or self.talk).dir / 'history.json'
+        then = time.localtime(time.time() - seconds)
+        history = json.loads(path.read_text(encoding='utf-8'))
+        for e in history:
+            if 'memory_date' in e:
+                e.update(memory_date=time.strftime('%Y-%m-%d', then), at=time.strftime('%H:%M', then))
+        path.write_text(json.dumps(history, ensure_ascii=False), encoding='utf-8')
+
+    def test_a_talk_reopened_within_two_hours_goes_on(self):
+        self.turn()
+        self.talk.session_id = 'chat-session'
+        self.talk._save_state()
+        self.age(chat.TALK_REST - 600)
+        again = self.make_hub('gpt').mode('talk')
+        self.assertEqual([e['type'] for e in again.log], ['hinata', 'user', 'hinata'])
+        self.assertEqual(again.session_id, 'chat-session')
+        self.assertFalse((again.dir / 'left.json').exists())
+
+    def test_a_talk_left_for_hours_starts_anew_and_is_written_down_first(self):
+        self.turn()
+        self.talk.session_id = 'chat-session'
+        self.talk._save_state()
+        (self.talk.dir / 'images').mkdir()
+        self.age(chat.TALK_REST + 600)
+        hub = self.make_hub('gpt')
+        again = hub.mode('talk')
+        # Only her greeting for now; nothing of the old conversation reaches the player or her.
+        self.assertEqual([e['type'] for e in again.log], ['hinata'])
+        self.assertFalse(any(e.get('type') == 'user' for e in hub.events))
+        self.assertIsNone(again.session_id)
+        self.assertFalse((again.dir / 'session.json').exists())
+        self.assertFalse((again.dir / 'images').exists())
+        self.assertNotIn('我喜歡貓', (again.dir / 'history.json').read_text(encoding='utf-8'))
+        with patch.object(again, '_memory_complete', return_value=NOTES) as complete:
+            again.flush_memory()
+            with hub.cond:
+                hub.cond.wait_for(lambda: not again._memory_pending, timeout=3)
+            self.assertEqual(complete.call_count, 1)
+            self.assertIn('我喜歡貓', complete.call_args.args[1])
+            self.assertEqual(again.memory.read(), NOTES)
+            again.flush_memory()  # in the notes now: the copy goes, and is not read twice
+            self.assertEqual(complete.call_count, 1)
+            self.assertFalse((again.dir / 'left.json').exists())
+
+    def test_a_talk_put_away_waits_for_a_startup_that_can_write_it_down(self):
+        self.turn()
+        self.age(chat.TALK_REST + 600)
+        offline = self.make_hub('gpt').mode('talk')
+        with patch.object(offline, '_memory_complete', side_effect=RuntimeError('offline')):
+            offline.flush_memory()
+            with self.hub.cond:
+                self.hub.cond.wait_for(lambda: not offline._memory_pending, timeout=3)
+        self.assertEqual(offline.memory.read(), '')
+        # What is said in the new conversation is numbered after the one put away.
+        self.turn(offline)
+        later = self.make_hub('gpt').mode('talk')
+        with patch.object(later, '_memory_complete', return_value=NOTES) as complete:
+            later.flush_memory()
+            with self.hub.cond:
+                self.hub.cond.wait_for(lambda: not later._memory_pending, timeout=3)
+            self.assertEqual(complete.call_count, 1)
+            self.assertEqual(complete.call_args.args[1].count('我喜歡貓'), 2)
+        self.assertEqual(later.memory.read(), NOTES)
+        self.assertEqual([e['type'] for e in later.log], ['hinata', 'user', 'hinata'])
+
+    def test_only_small_talk_starts_anew(self):
+        story = self.hub.mode('story')
+        story._push({'type': 'user', 'text': '想聽貓的故事'})
+        story._push({'type': 'hinata', 'text': '好。'})
+        self.age(chat.TALK_REST + 600, story)
+        again = self.make_hub('gpt').mode('story')
+        self.assertIn('user', [e['type'] for e in again.log])
+
     def test_real_reply_completion_schedules_for_claude_and_api(self):
         for api in (False, True):
             with self.subTest(api=api):

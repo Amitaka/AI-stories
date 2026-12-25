@@ -16,7 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'app' / 'server'))
 
-from story import BOOK_CATEGORIES, CHINESE_ONLY, source_ref, adopt_figures, glossary_issues, load_story, overuse_issues  # noqa: E402
+from story import BOOK_CATEGORIES, CHINESE_ONLY, source_ref, adopt_figures, glossary_issues, kana_issues, load_story, overuse_issues  # noqa: E402
 
 CHARACTER = os.environ.get('AI_CHARACTER', 'claude')
 if CHARACTER not in {'claude', 'deepseek', 'gemini', 'gpt', 'grok'}:
@@ -73,6 +73,7 @@ def check(story_id: str) -> bool:
             problems.append(f'{where}: spoken line has no Japanese: {s.ja[:30]}')
     problems += adopt_figures(story)
     problems += glossary_issues(story)
+    problems += kana_issues(story)
     problems += overuse_issues(story)
 
     info = story.summary()
