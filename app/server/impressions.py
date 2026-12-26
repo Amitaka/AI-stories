@@ -44,7 +44,26 @@ ALLOWED = re.compile(r'https://ncode\.syosetu\.com/n[0-9]{4}[a-z]+/|https://kaku
                      r'|https://mypage\.syosetu\.com/mypageblog/(?:view/userid/[0-9]{1,10}/blogkey/[0-9]{1,12}/'
                      r'|list/userid/[0-9]{1,10}/(?:\?p=[0-9]{1,3})?)'
                      r'|https://kakuyomu\.jp/users/[A-Za-z0-9_-]{1,40}/news(?:/[0-9]{1,24})?'
-                     r'|https://api\.syosetu\.com/novelapi/api/\?out=json&of=n-gp-a-ah-f-imp-r&lim=1&ncode=n[0-9]{4}[a-z]+')
+                     r'|https://api\.syosetu\.com/novelapi/api/\?out=json&of=n-gp-a-ah-f-imp-r&lim=1&ncode=n[0-9]{4}[a-z]+'
+                     r'|https://api\.syosetu\.com/novelapi/api/\?out=json&of=n-u-w&lim=1&ncode=n[0-9]{4}[a-z]+'
+                     r'|https://api\.syosetu\.com/novelapi/api/\?out=json&of=t-n-s-g-nt-e-ga-l-gp&order=hyoka&lim=[0-9]{1,3}&userid=[0-9]{1,10}'
+                     r'|https://kakuyomu\.jp/users/[A-Za-z0-9_-]{1,40}/works')
+# The author's other works, as the site lists them: なろう's API by the author's number, best rated
+# first, and the works tab of a カクヨム account.
+NAROU_AUTHOR_API = 'https://api.syosetu.com/novelapi/api/?out=json&of=n-u-w&lim=1&ncode={}'
+NAROU_WORKS_API = 'https://api.syosetu.com/novelapi/api/?out=json&of=t-n-s-g-nt-e-ga-l-gp&order=hyoka&lim={}&userid={}'
+KAKUYOMU_WORKS = 'https://kakuyomu.jp/users/{}/works'
+# Works listed for her, and characters of each one's synopsis.
+MAX_WORKS = 20
+STORY_BUDGET = 160
+NAROU_GENRES = {101: '異世界〔恋愛〕', 102: '現実世界〔恋愛〕', 201: 'ハイファンタジー', 202: 'ローファンタジー', 301: '純文学',
+                302: 'ヒューマンドラマ', 303: '歴史', 304: '推理', 305: 'ホラー', 306: 'アクション', 307: 'コメディー',
+                401: 'VRゲーム', 402: '宇宙', 403: '空想科学', 404: 'パニック', 9901: '童話', 9902: '詩', 9903: 'エッセイ',
+                9904: 'リプレイ', 9999: 'その他', 9801: 'ノンジャンル'}
+KAKUYOMU_GENRES = {'FANTASY': '異世界ファンタジー', 'ACTION': '現代ファンタジー', 'SF': 'SF', 'LOVE_STORY': '恋愛',
+                   'ROMANCE': 'ラブコメ', 'DRAMA': '現代ドラマ', 'HORROR': 'ホラー', 'MYSTERY': 'ミステリー',
+                   'NONFICTION': 'エッセイ・ノンフィクション', 'HISTORY': '歴史・時代・伝奇', 'CRITICISM': '創作論・評論',
+                   'OTHERS': '詩・童話・その他', 'FAN_FICTION': '二次創作'}
 # The listener asking what readers said, without a link.
 ASKS = re.compile(r'留言|評論區|書評|感想欄|感想頁|レビュー|コメント|'
                   r'(?:讀者|網友|大家|別人|其他人|日本人|日本那邊).{0,8}(?:評論|感想|反應|評價|看法|意見|怎麼說|怎麼看|怎麼想)')
@@ -196,6 +215,96 @@ def standing(meta: dict) -> str:
     marks, notes, reviews = _count(row, 'fav_novel_cnt'), _count(row, 'impression_cnt'), _count(row, 'review_cnt')
     return (f'小説家になろう：総合評価 {points:,}pt（評価ポイント {rated:,}pt，來自 {raters:,} 位讀者、每人最多十分；'
             f'加上ブックマーク {marks:,} 件、每件算兩分）、感想 {notes:,} 件、レビュー {reviews:,} 件')
+
+
+def _synopsis(text) -> str:
+    text = re.sub(r'\s+', ' ', re.sub(r'https?://\S+', '', str(text or ''))).strip()
+    return text if len(text) <= STORY_BUDGET else text[:STORY_BUDGET] + '…'
+
+
+def _size(episodes, chars) -> str:
+    parts = [f'{episodes:,} 話'] if type(episodes) is int and episodes > 0 else []
+    if type(chars) is int and chars > 0:
+        parts.append(f'約 {chars / 10000:.1f} 萬字' if chars >= 10000 else f'{chars:,} 字')
+    return '、'.join(parts)
+
+
+def _works(site: str, author: str, others: int, rows: list[dict]) -> str:
+    """The author's other works as they go into her prompt, best rated first."""
+    head = f'作者：{author}。來源是{site}上作者自己的作品清單，'
+    if not rows:
+        return head + '公開的作品只有你們正在聊的這一本，沒有別的。'
+    others = max(others, len(rows))
+    head += f'除了你們正在聊的這本，公開的作品還有 {others} 部'
+    head += f'；這裡是評價最高的 {len(rows)} 部，其他的沒有列。' if others > len(rows) else '，全部在這裡，評價高的在前。'
+    lines = []
+    for row in rows:
+        facts = '，'.join(part for part in (row['state'], row['size'], row['rating'], row['genre'],
+                                           '標籤：' + '、'.join(row['tags'][:8]) if row.get('tags') else '') if part)
+        lines.append(f'- 《{row["title"]}》' + (f'（{facts}）' if facts else '') + (f'\n  簡介：{row["story"]}' if row['story'] else ''))
+    return head + '\n' + '\n'.join(lines)
+
+
+def author_works(meta: dict) -> str:
+    """What else the original's author has on the same site, for her to talk about without
+    searching: titles, length, rating and the opening of each synopsis. '' for a book of her own."""
+    source = meta.get('source') or {}
+    work = source_link(meta)
+    if not work:
+        return ''
+    if meta.get('kind') == 'kakuyomu':
+        work_id = str(source['work_id'])
+        state = _state(download(work))
+        author = state.get(((state.get(f'Work:{work_id}') or {}).get('author') or {}).get('__ref', ''))
+        if not isinstance(author, dict) or not re.fullmatch(r'[A-Za-z0-9_-]{1,40}', str(author.get('name', ''))):
+            raise RuntimeError('找不到作者的頁面')
+        time.sleep(PACE)
+        state = _state(download(KAKUYOMU_WORKS.format(author['name'])))
+        account = _news_account(state, author['name'])
+        found = []
+        for key, value in account.items():
+            if key.startswith('worksInLastEpisodePublishedOrder(') and isinstance(value, dict):
+                for node in value.get('nodes') or []:
+                    row = state.get(node.get('__ref', '')) if isinstance(node, dict) else None
+                    if isinstance(row, dict) and str(row.get('title') or '').strip() and str(row.get('id')) != work_id:
+                        found.append(row)
+        found.sort(key=lambda row: -(row.get('totalReviewPoint') if type(row.get('totalReviewPoint')) is int else 0))
+        total = account.get('totalPublicWorks')
+        rows = [{'title': str(row['title']).strip(),
+                 'state': {'RUNNING': '連載中', 'COMPLETED': '已完結'}.get(row.get('serialStatus'), ''),
+                 'size': _size(row.get('publicEpisodeCount'), row.get('totalCharacterCount')),
+                 'rating': f'★{row["totalReviewPoint"]:,}' if type(row.get('totalReviewPoint')) is int else '',
+                 'genre': KAKUYOMU_GENRES.get(row.get('genre'), ''),
+                 'tags': [tag for tag in row.get('tagLabels') or [] if isinstance(tag, str)],
+                 'story': _synopsis(' '.join(str(row.get(k) or '') for k in ('catchphrase', 'introduction')))}
+                for row in found[:MAX_WORKS]]
+        return _works('カクヨム', str(author.get('activityName') or author['name']).strip(),
+                      total - 1 if type(total) is int else len(found), rows)
+    ncode = str(source['ncode']).lower()
+    try:
+        row = json.loads(download(NAROU_AUTHOR_API.format(ncode)))[1]
+        userid, writer = row['userid'], str(row.get('writer') or '').strip()
+        if type(userid) is not int or userid <= 0 or str(row.get('ncode', '')).lower() != ncode:
+            raise KeyError(ncode)
+    except (ValueError, IndexError, KeyError, TypeError):
+        raise RuntimeError('なろう沒有這部作品的資料') from None
+    time.sleep(PACE)
+    try:
+        listed = json.loads(download(NAROU_WORKS_API.format(MAX_WORKS + 1, userid)))
+        total = listed[0]['allcount']
+        found = [r for r in listed[1:] if isinstance(r, dict) and str(r.get('title') or '').strip()
+                 and str(r.get('ncode', '')).lower() != ncode]
+        if type(total) is not int:
+            raise TypeError(total)
+    except (ValueError, IndexError, KeyError, TypeError):
+        raise RuntimeError('頁面格式和預期的不一樣') from None
+    rows = [{'title': str(r['title']).strip(),
+             'state': '短篇' if r.get('noveltype') == 2 else '連載中' if r.get('end') == 1 else '已完結',
+             'size': _size(r.get('general_all_no') if r.get('noveltype') != 2 else None, r.get('length')),
+             'rating': f'総合評価 {r["global_point"]:,}pt' if type(r.get('global_point')) is int else '',
+             'genre': NAROU_GENRES.get(r.get('genre'), ''), 'story': _synopsis(r.get('story'))}
+            for r in found[:MAX_WORKS]]
+    return _works('小説家になろう', writer or str(source.get('author') or '').strip(), total - 1, rows)
 
 
 def reports_link(meta: dict) -> str:
