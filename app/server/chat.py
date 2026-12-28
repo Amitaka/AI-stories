@@ -26,7 +26,8 @@ from reply_format import BOOKS, CHOICES, CJK, HAN, KANA, TAG, TITLE, _spoken, bo
 from provider_runner import ProviderRunner, Cancelled, child_env, safeguards_flagged
 from providers import find_claude  # noqa: F401
 from story_cli import StorySessionUnavailable, run_story_cli
-from story_tools import ANTIGRAVITY_NOVEL_GUIDANCE, CHUNKED_SOURCE_PROVIDERS, StoryTools, STORY_EDIT_GUIDANCE, STORY_TOOL_GUIDANCE
+from story_tools import (ANTIGRAVITY_NOVEL_GUIDANCE, CHUNKED_SOURCE_PROVIDERS, StoryTools, STORY_EDIT_GUIDANCE,
+                         STORY_RETRY, STORY_TOOL_GUIDANCE)
 from storage import atomic_write
 import chat_images
 from booklist import asked_note, collision_note, collisions
@@ -1221,12 +1222,30 @@ class CharacterChat:
                 self.session_id = session_id
                 self._save_state()
 
+            def run(prompt, session):
+                run_story_cli(runner, tools, system, prompt, env, workspace, log_path, session, remember, say)
+
             try:
-                run_story_cli(runner, tools, system, self._prompt(text), env, workspace, log_path,
-                              self.session_id, remember, say)
+                run(self._prompt(text), self.session_id)
             except StorySessionUnavailable:
                 remember(None)
-                run_story_cli(runner, tools, system, self._prompt(text), env, workspace, log_path, None, remember, say)
+                run(self._prompt(text), None)
+            if (provider['kind'] == 'antigravity' and tools.source_accessed and not tools.published_story
+                    and not needs_choice and not self._aside):
+                # Antigravity ends a turn without saying why when a command of its own is refused or
+                # Google rejects a malformed tool call. Asking once more usually gets the book written.
+                log.info('story turn stopped before publishing (%s), asking again', tools.last_error or 'no tool error')
+                try:
+                    if not self.session_id:
+                        raise StorySessionUnavailable()
+                    run(STORY_RETRY, self.session_id)
+                except Cancelled:
+                    raise
+                except Exception:
+                    # The broken turn can leave its session unusable; the book's folder has what she needs.
+                    runner.check()
+                    remember(None)
+                    run(self._prompt(text), None)
         self._record_generation(runner.metadata)
         if not chunked_source or self._aside:
             return

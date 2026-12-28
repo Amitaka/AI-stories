@@ -317,6 +317,50 @@ class ProviderAPITests(unittest.TestCase):
         self.assertTrue(any(e['type'] == 'error' and '金鑰' in e['text'] for e in events))
         self.assertTrue(any(e['type'] == 'hinata' and e['mode'] == 'talk' for e in events))
 
+    def test_antigravity_turn_that_stops_before_publishing_is_asked_once_more(self):
+        from story_tools import STORY_RETRY
+        mode = self.app.state.players['gpt'].state.runtime.chat.mode('story')
+        source = Path(mode.cfg['stories_dir']) / '_sources/n8715mb/ch_001.txt'
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_text('ねこです。', encoding='utf-8')
+
+        def publish(tools, ident):
+            tools.execute('write_file', {'path': f'{ident}/meta.json', 'text': json.dumps({
+                'title': '小貓', 'kind': 'syosetu', 'summary': '測試', 'category': '奇幻', 'source': {'ncode': 'n8715mb'}})})
+            tools.execute('write_file', {'path': f'{ident}/parts/01.txt', 'text': 'ねこです。\n是小貓。\n'})
+            tools.execute('write_file', {'path': f'{ident}/glossary.md',
+                                         'text': '| 原文 | 日文稿 | 中文字幕 | 避免寫法 | 說明 |\n'})
+            self.assertTrue(tools.execute('check_story', {'id': ident})['ok'])
+
+        # (接口, 重試那一輪是否失敗, 預期的各輪 (提示是否為重試句, 工作階段))
+        cases = [('antigravity', False, [(False, 'old'), (True, 'old')]),
+                 ('antigravity', True, [(False, 'old'), (True, 'old'), (False, None)]),
+                 ('grok-build', False, [(False, 'old')])]
+        for index, (kind, broken, expected) in enumerate(cases):
+            with self.subTest(kind=kind, broken=broken):
+                calls = []
+                start = len(mode.hub.events)
+                mode.busy = True
+                mode.session_id = 'old'
+
+                def turn(runner, tools, system, prompt, env, workspace, log_path, session, remember, say):
+                    calls.append((prompt == STORY_RETRY, session))
+                    if len(calls) == 1:
+                        tools.execute('read_source', {'path': '_sources/n8715mb/ch_001.txt', 'offset': 0, 'limit': 2000})
+                        say('等我一下。')
+                    elif broken and len(calls) == 2:
+                        raise ValueError('Request contains an invalid argument.')
+                    else:
+                        publish(tools, f'retry{index}')
+                        say('第一段放上書架了。')
+
+                with patch('chat.run_story_cli', side_effect=turn):
+                    mode._run_provider('繼續', {'id': kind, 'kind': kind, 'name': '測試接口', 'model': 'test'})
+                self.assertEqual(calls, expected)
+                errors = [e for e in list(mode.hub.events)[start:] if e['type'] == 'error']
+                self.assertEqual(len(errors), 1 if kind == 'grok-build' else 0)
+                self.assertFalse(mode.busy)
+
     def test_novel_turn_without_publication_explains_progress_before_idle(self):
         for kind in ('antigravity', 'grok-build'):
             with self.subTest(kind=kind):
@@ -735,6 +779,28 @@ class TransportTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 tools.execute('novel', {'args': ['fetch', 'n1234ab', '--out=/outside']})
             publish.assert_not_called()
+
+    def test_story_tools_keep_the_listing_short_and_forget_errors_she_got_past(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            folder = root / 'characters/gemini/stories'
+            for number in (*range(1, 101), 153):
+                path = folder / f'long/parts/{number:02d}.txt'
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text('ねこ。\n貓。\n', encoding='utf-8')
+            (folder / 'long/meta.json').write_text('{}', encoding='utf-8')
+            (folder / 'short/parts').mkdir(parents=True)
+            (folder / 'short/parts/01.txt').write_text('ねこ。\n貓。\n', encoding='utf-8')
+            tools = StoryTools(root, folder, Mock(), {}, ProviderRunner({'kind': 'antigravity'}))
+            self.assertEqual(sorted(tools.execute('list_files', {})), [
+                'long/meta.json', 'long/parts/01.txt ～ 153.txt（共 101 段）', 'short/parts/01.txt'])
+            with self.assertRaises(ValueError):
+                tools.execute('read_file', {'path': 'long/parts/154.txt'})
+            self.assertIn('read_file', tools.last_error)
+            self.assertIn('還沒有讀後筆記', tools.execute('read_file', {'path': 'long/discuss/notes.md'}))
+            self.assertEqual(tools.last_error, '')
+            with self.assertRaises(ValueError):
+                tools.execute('read_file', {'path': 'long/discuss/book.json'})
 
     def test_check_story_rejects_chinese_words_in_spoken_lines(self):
         with tempfile.TemporaryDirectory() as temp:

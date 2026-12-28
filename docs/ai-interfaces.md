@@ -79,6 +79,10 @@ Claude Code 使用自身的檔案工具。Codex、Antigravity 與 Grok Build 在
 
 故事工具只接受目前人物書庫的相對路徑。工具負責讀寫書稿、查詢小說、檢查稿件、上架與排入預錄，角色的文字回覆可在工具執行前後顯示。Codex、Antigravity、Grok Build、DeepSeek 與自訂相容 API 共用修稿規則，已存檔的段落與術語表 `glossary.md` 用 `edit_file` 替換唯一且完全相符的片段，再用 `check_story` 驗稿。Grok Build 支援 ACP 的工具前置檢查時，播放器會攔下內建 `search_replace` 並提示改用故事工具，讓同一輪繼續。閒聊與跑團依各自槽位選擇接口。
 
+`list_files` 把段落多的書的 `parts/` 合成一行（首尾檔名與段數），清單才不會長到 CLI 另存成檔案、也不會超過 1000 筆被截掉。書沒有讀後筆記時，讀 `discuss/notes.md` 回一句「還沒有讀後筆記」，不算錯誤。Antigravity 與 Grok Build 這一輪沒上架就停下時，播放器的提示只附最後一次仍未恢復的工具錯誤；她已經繞過去的錯誤不列。
+
+Antigravity 已知會讓一輪提早結束的兩種情況：她改用內建的 shell 指令時播放器拒絕授權，CLI 會取消整輪；Google 端回 HTTP 400（她送出的工具呼叫格式壞掉）時 CLI 也直接結束，播放器收不到原因。所以 Antigravity 這一輪讀了原文卻沒上架就停下、她也沒有請使用者做選擇時，播放器自己再請她接著寫一次：先在同一段對話送一句接續提示（`story_tools.py` 的 `STORY_RETRY`），那一句送不進去（中斷的那一輪可能讓工作階段無法續接）就換新的工作階段把原本的請求重送一次，她從書的資料夾接上。重試後仍沒上架才顯示停下的提示，那時再說「繼續」。按停止不重試；Grok Build 不重試。離線測試涵蓋這三條路徑，尚未在播放器遇到真實的中斷來驗證，出過 HTTP 400 的工作階段能不能續接也未確認。逐步紀錄在 `~/.gemini/antigravity-cli/brain/<工作階段>/.system_generated/logs/transcript.jsonl`，工作階段編號見該人物 `stories/_chat/session.json`。
+
 已驗證接口設定保存與切換、關閉開關時強制使用預設接口、人物與模式隔離、金鑰遮蔽及清除、模型與角色書傳遞、各 CLI 官方輸出格式解析、本機 HTTP API 實際傳輸、模擬接口故事寫入，以及網頁設定操作。
 
 已用登入的 Codex、Grok Build 與 Antigravity 驗證本機故事工具讀檔和跨輪續接。已用本機相容 API 驗證函式呼叫、續接與上架。DeepSeek 真實帳號、長篇生成和語音播放仍待確認。

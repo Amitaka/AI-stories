@@ -59,6 +59,13 @@ ANTIGRAVITY_NOVEL_GUIDANCE = ('改編小說時，依使用者指定的範圍抓�
                             '第一段上架的通知是進度回報。這批原文尚未寫完時，通知後繼續用工具讀原文及寫稿。')
 
 
+STORY_RETRY = ('（播放器自動接續目前的點故事請求）剛才那一輪在稿子上架前就中斷了，使用者還在等。'
+               '已經抓好的原文不用重抓，接著把還沒讀的原文讀完、把稿子寫完，用 check_story 上架。'
+               '只用 ai_story 的工具：不要用 shell 指令，也不要用內建的檔案工具。'
+               '寫稿用 ai_story 的 write_file，參數是 path 與 text，text 放整段稿子。'
+               '不必為中斷道歉或說明，寫好第一段照平常告訴使用者可以開始聽。')
+
+
 @dataclass(frozen=True)
 class SourceImage:
     """A picture from the fetched original, as the bytes handed to the model."""
@@ -75,7 +82,7 @@ class NovelProgress:
 
 
 STORY_TOOL_SPECS = {
-    'list_files': ('列出目前人物的書庫檔案。', {}),
+    'list_files': ('列出目前人物的書庫檔案。段落多的書，parts/ 合成一行，寫出第一段與最後一段的檔名和段數。', {}),
     'read_file': ('讀取書稿或小說原文。', {'path': {'type': 'string'}}),
     'read_source': ('分塊讀取小說原文；offset 是從 0 起算的字元位置，limit 為 1～2000。'
                     '用 next_offset 續讀到 eof=true，不可省略中間內容。',
@@ -98,6 +105,28 @@ STORY_TOOL_SPECS = {
                  '["fetch","1234567890","--from","1","--to","10"]。fetch 的 --out 由播放器設定。',
                  {'args': {'type': 'array', 'items': {'type': 'string'}}}),
 }
+
+
+NO_NOTES = '（這本書還沒有讀後筆記。）'
+
+
+def listing(files: list[str]) -> list[str]:
+    """Library paths with a book's numbered parts folded into one line. A shelf of long serials
+    otherwise runs to thousands of lines, more than a CLI hands its model in one piece."""
+    parts: dict[str, list[str]] = {}
+    for name in files:
+        if re.fullmatch(PART_PATH, name):
+            parts.setdefault(name.split('/')[0], []).append(name.rsplit('/', 1)[1])
+    out, folded = [], set()
+    for name in files:
+        book = name.split('/')[0]
+        if not re.fullmatch(PART_PATH, name) or len(parts[book]) <= 3:
+            out.append(name)
+        elif book not in folded:
+            folded.add(book)
+            names = sorted(parts[book], key=lambda n: int(n[:-4]))
+            out.append(f'{book}/parts/{names[0]} ～ {names[-1]}（共 {len(names)} 段）')
+    return out
 
 
 def story_tool_definitions(provider_kind=None):
@@ -212,7 +241,9 @@ class StoryTools:
             return self._execute(name, args)
         # The model usually recovers from a tool error, so it is only shown if the turn ends without a story.
         try:
-            return self._execute(name, args)
+            result = self._execute(name, args)
+            self.last_error = ''  # She got past whatever failed before.
+            return result
         except ValueError as exc:
             self.last_error = f'{name}：{str(exc)[:200]}'
             raise
@@ -232,14 +263,16 @@ class StoryTools:
         if self.on_tool:
             self.on_tool(name, args)
         if name == 'list_files':
-            return [p.relative_to(self.folder).as_posix() for p in self.folder.rglob('*')
-                    if p.is_file() and p.suffix in ('.md', '.txt', '.json')
-                    and not any(part.startswith('_') for part in p.relative_to(self.folder).parts)
-                    and 'audio' not in p.parts][:1000]
+            return listing([p.relative_to(self.folder).as_posix() for p in self.folder.rglob('*')
+                            if p.is_file() and p.suffix in ('.md', '.txt', '.json')
+                            and not any(part.startswith('_') for part in p.relative_to(self.folder).parts)
+                            and 'audio' not in p.parts])[:1000]
         if name == 'read_file':
             path = self.path(args['path'])
             if 'discuss' in path.relative_to(self.folder).parts and not re.fullmatch(r'[\w-]+/discuss/notes\.md', args['path']):
                 raise ValueError('只能讀取讀後筆記，不能存取討論紀錄。')
+            if path.name == 'notes.md' and path.parent.name == 'discuss' and not path.exists():
+                return NO_NOTES  # Asked for on every continuation; most books have none.
             if self.chunked_source and re.fullmatch(r'_sources/[\w-]+/ch_\d+\.txt', args['path']):
                 chunk = self._read_source(args['path'], 0, SOURCE_CHUNK_LIMIT)
                 return chunk['text'] if chunk['eof'] else chunk
