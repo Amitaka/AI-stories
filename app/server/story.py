@@ -228,32 +228,45 @@ def fetch_batches(path: Path, part_files: list[Path]) -> list[int]:
     """First part number of each writing session, kept in batches.json once seen.
 
     Parts not yet recorded join the last session unless they were created more than
-    BATCH_GAP_SECONDS after every part before them and it already has BATCH_MIN_PARTS."""
+    BATCH_GAP_SECONDS after every part before them and it already has BATCH_MIN_PARTS.
+
+    `at` is when the newest recorded part was created, as of the time it was recorded: a part
+    rewritten since is a new file with a new creation time, and must not pull the next
+    continuation into the session before it."""
     count = len(part_files)
     file = path / BATCHES_FILE
     try:
         saved = json.loads(file.read_text(encoding='utf-8'))
-        starts, seen = saved['starts'], saved['parts']
+        starts, seen, at = saved['starts'], saved['parts'], saved.get('at')
         if (type(seen) is not int or not isinstance(starts, list) or not starts or starts[0] != 1
                 or any(type(s) is not int for s in starts) or starts != sorted(set(starts))):
             raise ValueError
-    except (OSError, ValueError, KeyError, TypeError):
-        starts, seen = [1], 0
-    recorded = (starts, seen)
+        if type(at) not in (int, float):
+            at = None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        starts, seen, at = [1], 0, None
+    recorded = (starts, seen, at)
     if seen > count:
         starts, seen = [s for s in starts if s <= count] or [1], count
-    if seen < count:
+    if count and (seen < count or at is None):
         try:
             times = [_created(f) for f in part_files]
         except OSError:
             return starts
+        old = times[:seen]
+        # Every recorded part newer than the record: the files were copied or checked out since,
+        # and only their own times can be compared with the new parts'.
+        if old and (at is None or min(old) > at):
+            at = max(old)
         for i in range(max(seen, 1), count):
-            if times[i] - max(times[:i]) > BATCH_GAP_SECONDS and i + 1 - starts[-1] >= BATCH_MIN_PARTS:
+            before = max(times[seen:i] if at is None else [at, *times[seen:i]])
+            if times[i] - before > BATCH_GAP_SECONDS and i + 1 - starts[-1] >= BATCH_MIN_PARTS:
                 starts = [*starts, i + 1]
+        at = max(times[seen:] if at is None else [at, *times[seen:]])
         seen = count
-    if (starts, seen) != recorded and count:
+    if (starts, seen, at) != recorded and count:
         try:
-            file.write_text(json.dumps({'starts': starts, 'parts': seen}), encoding='utf-8')
+            file.write_text(json.dumps({'starts': starts, 'parts': seen, 'at': at}), encoding='utf-8')
         except OSError:
             pass
     return starts

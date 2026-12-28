@@ -40,7 +40,7 @@ class FetchBatchesTest(unittest.TestCase):
         self.assertEqual(book.batches, [1, 6, 11])
         self.assertEqual(book.summary()['batches'], [1, 6, 11])
         saved = json.loads((self.path / BATCHES_FILE).read_text(encoding='utf-8'))
-        self.assertEqual(saved, {'starts': [1, 6, 11], 'parts': 11})
+        self.assertEqual(saved, {'starts': [1, 6, 11], 'parts': 11, 'at': 400 * MINUTE})
 
     def test_short_continuations_pile_up_in_one_batch_until_it_is_full(self):
         # A serial caught up with its source: one part per session after the first book.
@@ -59,11 +59,35 @@ class FetchBatchesTest(unittest.TestCase):
             self.add(minute)
         self.assertEqual(self.load().batches, [1, 6])
         # A fresh checkout gives every file the same creation time; the record keeps the grouping.
-        self.times = {name: 0 for name in self.times}
+        self.times = {name: 1000 * MINUTE for name in self.times}
         for _ in range(4):
-            self.add(0)
+            self.add(1000)
         self.assertEqual(self.load().batches, [1, 6])
-        self.add(90)
+        self.add(1090)
+        self.assertEqual(self.load().batches, [1, 6, 11])
+
+    def test_a_rewritten_part_does_not_pull_the_next_continuation_into_its_batch(self):
+        for minute in (0, 1, 2, 3, 4, 200, 201, 202, 203, 204):
+            self.add(minute)
+        self.assertEqual(self.load().batches, [1, 6])
+        # Part 7 is rewritten long after: a new file, created minutes before the continuation.
+        self.times['07.txt'] = 500 * MINUTE
+        self.assertEqual(self.load().batches, [1, 6])
+        self.add(506)
+        self.add(508)
+        self.assertEqual(self.load().batches, [1, 6, 11])
+        # And the continuation's own parts still count for the one after it.
+        self.add(515)
+        self.assertEqual(self.load().batches, [1, 6, 11])
+
+    def test_a_record_without_its_time_gets_one_before_the_next_rewrite(self):
+        for minute in (0, 1, 2, 3, 4, 200, 201, 202, 203, 204):
+            self.add(minute)
+        (self.path / BATCHES_FILE).write_text('{"starts": [1, 6], "parts": 10}', encoding='utf-8')
+        self.load()
+        self.assertEqual(json.loads((self.path / BATCHES_FILE).read_text(encoding='utf-8'))['at'], 204 * MINUTE)
+        self.times['07.txt'] = 500 * MINUTE
+        self.add(506)
         self.assertEqual(self.load().batches, [1, 6, 11])
 
     def test_parts_written_one_by_one_join_the_current_batch(self):
