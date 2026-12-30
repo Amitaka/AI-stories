@@ -43,6 +43,13 @@ SUMMARY_CHUNK = 10000
 CARD_CHUNK = 9000
 CARD_LIMIT = 900
 CATALOGUE = 400
+# The way a book is written, made into cards: the parts he picks are taken apart one by one, and
+# what they share is written down. Few and short, since the cards are in every prompt.
+STYLE_PARTS = (2, 6)
+STYLE_SOURCE = 24000
+STYLE_LIKED = 600
+STYLE_CARDS = 5
+STYLE_CARD = 450
 # Looking a card up costs her a second call: the reply is given this much longer.
 LOOKUP_GRACE = 45
 REFS_KEY = '參考資料（別人的書整理成的卡片，不是這部作品的設定）'
@@ -265,6 +272,7 @@ CONCEDE_TAG = re.compile(r'<concede\s*/?>')
 DEBATE_CARDS = 3  # the entries one side of 兩人各說各的 may propose to write or rewrite, once she has heard the other
 LOOKUP_TAG = re.compile(r'<lookup\s+name="([^"]{1,40})"\s*/?>|<lookup>([^<]{1,40})</lookup>')
 CARD_TAG = re.compile(r'<card\s+title="([^"]{1,60})"\s*>(.*?)</card>', re.S)
+STUDY_TAG = re.compile(r'<study>(.*?)</study>', re.S)
 TITLE_TAG = re.compile(r'<t\s+scene="(s\d{3,})"\s*>(.*?)</t>', re.S)
 # Scene titles are a line each: translating the lot is one short reply.
 TITLES_DEADLINE = 120
@@ -298,6 +306,8 @@ TASKS = {
                    '紀錄裡指得出根據的事才用 <note file="open"> 提出；這一團跑得順就說照這樣沒問題，一個 <note> 都不寫。',
     'check': '檢查結構：把「故事核心」、主要角色的想要／謊言／真相、大綱和「篇幅與節拍」對一遍，找出對不上的地方。照「任務：檢查結構」先說話，再用 <note file="open"> 提出。',
     'cards': '參考卡：把「這一段的內容」裡值得參考的東西整理成卡片。照「任務：參考卡」輸出 <card>。',
+    'study': '拆寫法：把「這一場」的寫法拆開來看。照「任務：拆一場的寫法」輸出 <study>。',
+    'style': '寫法卡：把「逐場拆解」裡重複出現的做法整理成卡片。照「任務：寫法卡」輸出 <card>。',
     'open': '待確認：使用者要處理「待確認的這一條」。照「任務：待確認」回應；他已經說了決定時，用 <fix> 提出設定集要改成什麼。',
     'notes': ('整理筆記：把「你原本的筆記」和「新的對話」整理成你對這部作品的筆記。只輸出筆記的文字（markdown 條列），'
               f'{NOTES_LIMIT} 字以內：使用者對這部作品的偏好與堅持、你們談定但還沒寫進設定集的事、你之後想提的點子。'

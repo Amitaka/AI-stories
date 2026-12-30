@@ -106,6 +106,21 @@ def current_claude(path: str | None, configured: str | None = None) -> str | Non
     return path
 
 
+# How each kind of CLI answered about its sign-in the last time it was called: False once a call
+# says it is signed out, True after one goes through. A kind never called is not listed.
+SIGNED_IN: dict[str, bool] = {}
+LOGIN_AGAIN = 'Claude Code 的登入過期了，請雙擊專案資料夾裡的 Login-Claude.cmd，在跳出的視窗輸入 /login 重新登入。'
+
+
+def note_login(kind: str, ok: bool):
+    SIGNED_IN[kind] = ok
+
+
+def signed_out() -> list[str]:
+    """The kinds of CLI whose last call said it is signed out."""
+    return [kind for kind, ok in SIGNED_IN.items() if not ok]
+
+
 def presets(config: dict) -> dict:
     return {
         'claude': {'name': 'Claude Code', 'kind': 'claude', 'command': config.get('claude_path') or '',
@@ -215,6 +230,8 @@ class ProviderSettings:
             provider['has_api_key'] = bool(self.key(provider))
             provider.pop('api_key', None)
             provider['installed'] = bool(self.executable(provider)) if provider['kind'] != 'openai-compatible' else None
+            # None until a call has told: nothing asks the CLI just to find out.
+            provider['signed_in'] = SIGNED_IN.get(provider['kind'])
             if provider['kind'] == 'claude' and not provider.get('command'):
                 provider['installed'] = provider['installed'] or any(h.claude for h in self.hubs)
         return data

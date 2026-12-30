@@ -19,7 +19,7 @@ import { TalkVoice } from './talk'
 import type { Script } from './hans'
 import { currentScript, setScript, zh } from './hans'
 import './style.css'
-import { AISettings } from './ai-settings'
+import { AISettings, LOGIN_AGAIN } from './ai-settings'
 import { Together } from './together'
 import { PartyTrpg, partyTurn } from './party'
 import { TrioTrpg } from './trio'
@@ -1230,10 +1230,28 @@ function ttsStatusText(tts: TtsStatus) {
   return work.map(({ name, foreground, background }) => `${name}等待預錄 · 剩 ${foreground + background} 句`).join('／')
 }
 
+// Claude Code signed out: every reply she writes through it fails, and most of them fail quietly
+// (an interjection falls back to a stock line). Closed, it stays away until the sign-in works
+// again and is lost a second time. Never shown while a video is being recorded.
+const loginNotice = $('#login-notice')
+let loginNoticeClosed = false
+loginNotice.querySelector('span')!.textContent = LOGIN_AGAIN
+loginNotice.querySelector('button')!.onclick = e => {
+  e.stopPropagation()
+  loginNoticeClosed = true
+  loginNotice.hidden = true
+}
+function showLoginNotice(signedOut: unknown) {
+  const out = Array.isArray(signedOut) && signedOut.includes('claude')
+  if (!out) loginNoticeClosed = false
+  loginNotice.hidden = !out || loginNoticeClosed || '__introCapture' in window
+}
+
 async function pollStatus() {
   try {
     const s = await (await fetch('/api/status')).json()
     $('#tts-status').textContent = ttsStatusText(s.tts)
+    showLoginNotice(s.signed_out)
   }
   catch {
     $('#tts-status').textContent = '故事伺服器離線'

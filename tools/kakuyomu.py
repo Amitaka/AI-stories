@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import calendar
+import datetime
 import gzip
 import json
 import os
@@ -164,6 +165,24 @@ def _resolve(value: Any, state: dict) -> dict:
     return state.get(value['__ref'], {}) if '__ref' in value else value
 
 
+def _day(stamp: Any) -> str:
+    """A time the site gives (UTC) as a day in Japan time; '' when it cannot be read."""
+    try:
+        parsed = time.strptime(str(stamp)[:19], '%Y-%m-%dT%H:%M:%S')
+    except ValueError:
+        return ''
+    return time.strftime('%Y-%m-%d', time.gmtime(calendar.timegm(parsed) + 9 * 3600))
+
+
+def _days_since(day: str) -> int | None:
+    """Days from a YYYY-MM-DD day to today; None when the day is unknown. The reader of the tool's
+    output may not know today's date, so the gap is counted here."""
+    try:
+        return max(0, (datetime.date.today() - datetime.date.fromisoformat(day)).days)
+    except ValueError:
+        return None
+
+
 def _unavailable(work: dict) -> bool:
     # Kakuyomu hosts no R18 works; 性描写有り (isSexual, like Narou's R15) and the
     # cruelty/violence self-ratings are ordinary works. Only private works are skipped.
@@ -179,6 +198,7 @@ def _novel(work: dict, state: dict) -> dict[str, Any]:
     genre = str(work.get('genre', '')).lower()
     tags = work.get('tagLabels') or []
     stars = int(work.get('reviewPoint') or work.get('totalReviewPoint') or 0)
+    updated = _day(work.get('lastEpisodePublishedAt'))
     return {
         'site': 'kakuyomu', 'work_id': code, 'url': f'{BASE_URL}/works/{code}',
         'title': work['title'], 'writer': writer, 'author': writer,
@@ -188,6 +208,10 @@ def _novel(work: dict, state: dict) -> dict[str, Any]:
         'chapters': int(work.get('publicEpisodeCount') or 0),
         'length': int(work.get('totalCharacterCount') or 0),
         'end': 'finished' if work.get('serialStatus') == 'COMPLETED' else 'ongoing',
+        # The day the newest episode went public: 'ongoing' only means the author never marked
+        # the work finished, so this is what tells a live serial from a dropped one.
+        'first_published': _day(work.get('publishedAt')),
+        'last_updated': updated, 'days_since_update': _days_since(updated),
         'global_point': stars, 'stars': stars,
     }
 
@@ -327,12 +351,8 @@ def _episodes(work: dict, state: dict) -> list[dict]:
 
 
 def _published(ep: dict) -> str:
-    """The day the episode went public, in Japan time (the site gives UTC); '' when unknown."""
-    try:
-        stamp = time.strptime(str(ep.get('publishedAt'))[:19], '%Y-%m-%dT%H:%M:%S')
-    except ValueError:
-        return ''
-    return time.strftime('%Y-%m-%d', time.gmtime(calendar.timegm(stamp) + 9 * 3600))
+    """The day the episode went public; '' when unknown."""
+    return _day(ep.get('publishedAt'))
 
 
 class _EpisodeParser(HTMLParser):
@@ -437,6 +457,7 @@ def fetch(work_id: str, start: int, end: int, out_dir: str | Path, *,
         files.append({'chapter': number, 'episode_id': ep['id'], 'path': str(path),
                       'url': url, 'published_at': _published(ep),
                       'chars': len(text), 'skipped': skipped, 'images': images})
+    novel.pop('days_since_update', None)  # true on the day of the fetch only
     meta = {**novel, 'requested_range': {'from': start, 'to': end},
             'fetched_range': {'from': start, 'to': actual_end},
             'fetch_time': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), 'files': files}

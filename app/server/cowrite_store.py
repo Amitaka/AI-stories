@@ -53,7 +53,7 @@ MAX_REFS = 16
 # A collection that goes by such a name says what kind of story he is after: its cards are in
 # every prompt, named or not.
 COMPASS = 'compass-'
-COMPASS_BUDGET = 3000
+COMPASS_BUDGET = 4000
 _BAD_FILENAME = re.compile(r'[\\/:*?"<>|\x00-\x1f\x7f-\x9f]')
 _DEVICE = re.compile(r'(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³])', re.I)
 _SECTION = re.compile(r'^## ([^\r\n]*)', re.M)
@@ -1280,10 +1280,26 @@ class Works:
                 raise WorkError(f'一部作品最多掛 {MAX_REFS} 本參考書。')
             row = {'id': ref_id, 'title': _stripped(title, '書名', 120), 'author': str(author or '')[:60],
                    'owner': owner, 'owner_name': owner_name, 'upto': 0}
+            # Hung before and taken away: its cards were kept, and it goes on from where it was.
+            path = self._path(folder, 'refs', ref_id + '.md')
+            if kept := self._unshelve(work, ref_id, owner):
+                row['upto'] = int(kept.get('upto') or 0)
             rows.append(row)
             self._path(folder, 'refs').mkdir(exist_ok=True)
-            self._commit(folder, work)
+            # Cards left by another book of this name are not this book's.
+            self._commit(folder, work, remove=[path] if kept is None and path.exists() else [])
             return dict(row)
+
+    @staticmethod
+    def _unshelve(work: dict, ref_id: str, owner: str = '') -> dict | None:
+        """The row of a book taken off this work earlier, taken out of what was put by; None when
+        there is none. Another character's book of the same folder name is a different book."""
+        kept = next((r for r in work.get('shelved', []) if r['id'] == ref_id and r.get('owner', '') == owner), None)
+        # A different book by that name leaves nothing to go on from: its cards are not this one's.
+        work['shelved'] = [r for r in work.get('shelved', []) if r['id'] != ref_id]
+        if not work['shelved']:
+            del work['shelved']
+        return kept
 
     # ---- card collections that are no one's book -----------------------------------------------
     def compendia(self) -> list[dict]:
@@ -1326,7 +1342,40 @@ class Works:
                    'kind': 'compendium'}
             rows.append(row)
             self._path(folder, 'refs').mkdir(exist_ok=True)
-            self._commit(folder, work, [(self._path(folder, 'refs', ref_id + '.md'), cards)])
+            path = self._path(folder, 'refs', ref_id + '.md')
+            # The copy he had changed before taking it away is kept as he left it.
+            kept = self._unshelve(work, ref_id)
+            self._commit(folder, work, [] if kept and kept.get('kind') == 'compendium' and path.exists() else [(path, cards)])
+            return dict(row)
+
+    # ---- the way a book is written, as cards she is handed every time --------------------------
+    @staticmethod
+    def style_id(book_id: str) -> str:
+        return (COMPASS + book_id)[:80]
+
+    def put_style(self, work_id: str, book_id: str, cards: list[tuple[str, str]]) -> dict:
+        """The cards on how the book `book_id` (hung on this work) is written, as a compass of
+        their own beside the book's cards. Hers until he has gone over them: a draft is not handed
+        to anyone. Made again, the cards are replaced."""
+        with self.lock:
+            folder, work = self._work(work_id)
+            _, book = self._ref(folder, work, book_id)
+            ident = self.style_id(book_id)
+            rows = work.setdefault('refs', [])
+            row = next((r for r in rows if r['id'] == ident), None)
+            if row is None:
+                self._unshelve(work, ident, book.get('owner', ''))
+                if len(rows) >= MAX_REFS:
+                    raise WorkError(f'一部作品最多掛 {MAX_REFS} 本參考書。')
+                row = {'id': ident, 'title': ('寫法：' + book['title'])[:120], 'author': book.get('author', ''),
+                       'owner': book.get('owner', ''), 'owner_name': book.get('owner_name', ''), 'upto': 0,
+                       'kind': 'style', 'of': book_id}
+                rows.append(row)
+            row['draft'] = True
+            text = ''.join(f"## {_stripped(title, '卡片名稱').splitlines()[0]}\n{_text(body, '卡片內容').strip()}\n\n"
+                           for title, body in cards)
+            self._path(folder, 'refs').mkdir(exist_ok=True)
+            self._commit(folder, work, [(self._path(folder, 'refs', ident + '.md'), _text(text, '寫法卡', maximum=400_000))])
             return dict(row)
 
     def _fresh_cards(self, path: Path, ref_id: str) -> list[dict]:
@@ -1416,11 +1465,52 @@ class Works:
         return files
 
     def remove_ref(self, work_id: str, ref_id: str) -> None:
-        """The book is no longer referred to; its cards go with it."""
+        """The book is no longer referred to and its cards are handed to no one. They are put by
+        with how far she had gone through it: hung again, the book is as it was."""
         with self.lock:
             folder, work = self._work(work_id)
             path, row = self._ref(folder, work, ref_id)
+            # The cards on how the book is written stay hung: they are a direction of his own now.
             work['refs'].remove(row)
+            self._unshelve(work, ref_id)
+            if path.exists():
+                work.setdefault('shelved', []).append(row)
+            self._commit(folder, work)
+
+    def rehang_style(self, work_id: str, ref_id: str) -> dict:
+        """Cards on how a book is written that were taken off this work are hung again as they
+        were. They need no book hung: a book's own cards come back by hanging the book."""
+        _checked_id(ref_id, _REF_ID, '沒有這本參考書。')
+        with self.lock:
+            folder, work = self._work(work_id)
+            row = next((r for r in work.get('shelved', []) if r['id'] == ref_id and r.get('kind') == 'style'), None)
+            if row is None:
+                raise KeyError(ref_id)
+            rows = work.setdefault('refs', [])
+            if len(rows) >= MAX_REFS:
+                raise WorkError(f'一部作品最多掛 {MAX_REFS} 本參考書。')
+            self._unshelve(work, ref_id)
+            rows.append(row)
+            self._commit(folder, work)
+            return dict(row)
+
+    def shelved(self, work_id: str) -> list[dict]:
+        """The books taken off this work whose cards are kept: [{id, title, owner, kind, cards}]."""
+        with self.lock:
+            folder, work = self._work(work_id)
+            return [{'id': r['id'], 'title': r.get('title', ''), 'owner': r.get('owner', ''), 'kind': r.get('kind', ''),
+                     'cards': len(_entries(_read_notes(self._path(folder, 'refs', r['id'] + '.md'))))}
+                    for r in work.get('shelved', [])]
+
+    def discard_ref(self, work_id: str, ref_id: str) -> None:
+        """The cards kept of a book taken off this work are deleted for good."""
+        _checked_id(ref_id, _REF_ID, '沒有這本參考書。')
+        with self.lock:
+            folder, work = self._work(work_id)
+            if not any(r['id'] == ref_id for r in work.get('shelved', [])):
+                raise KeyError(ref_id)
+            self._unshelve(work, ref_id)
+            path = self._path(folder, 'refs', ref_id + '.md')
             self._commit(folder, work, remove=[path] if path.exists() else [])
 
     def ref_text(self, work_id: str, ref_id: str) -> str:
@@ -1431,7 +1521,9 @@ class Works:
     def write_ref(self, work_id: str, ref_id: str, text: str) -> None:
         with self.lock:
             folder, work = self._work(work_id)
-            path, _ = self._ref(folder, work, ref_id)
+            path, row = self._ref(folder, work, ref_id)
+            # What he has gone over and kept is his: her draft of it is in use from here on.
+            row.pop('draft', None)
             self._commit(folder, work, [(path, _text(text, '參考卡', maximum=400_000))])
 
     def add_cards(self, work_id: str, ref_id: str, cards: list[tuple[str, str]], upto: int) -> None:
@@ -1510,7 +1602,7 @@ class Works:
         with self.lock:
             found, size = [], 0
             for row in self.refs(work_id):
-                if not row['id'].startswith(COMPASS):
+                if not row['id'].startswith(COMPASS) or row.get('draft'):
                     continue
                 parts = []
                 for card in self.ref_cards(work_id, row['id']):

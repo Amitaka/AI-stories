@@ -79,10 +79,13 @@ class PublishedDateTests(unittest.TestCase):
 
     def test_work_date_comes_from_the_api_row(self):
         row = {'ncode': 'N1234AB', 'title': 't', 'writer': 'w', 'genre': 201, 'story': '', 'general_all_no': 1,
-               'length': 1, 'end': 0, 'global_point': 0, 'novel_type': 2, 'general_firstup': '2020-02-03 04:05:06'}
+               'length': 1, 'end': 0, 'global_point': 0, 'novel_type': 2, 'general_firstup': '2020-02-03 04:05:06',
+               'general_lastup': '2021-03-05 01:30:00'}
         self.assertEqual(syosetu._novel(row)['first_published'], '2020-02-03')
-        del row['general_firstup']
+        self.assertEqual(syosetu._novel(row)['last_updated'], '2021-03-05')
+        del row['general_firstup'], row['general_lastup']
         self.assertEqual(syosetu._novel(row)['first_published'], '')
+        self.assertEqual(syosetu._novel(row)['last_updated'], '')
 
 
 if __name__ == '__main__':

@@ -24,7 +24,7 @@ from greetings import (DEFAULT_GREETINGS, TALK_CHOICES, day_part, load_greetings
                        story_greeting, talk_greeting)
 from reply_format import BOOKS, CHOICES, CJK, HAN, KANA, TAG, TITLE, _spoken, book_choice, drop_work_notes, parse_reply, split_layout, swapped_layout, work_url
 from provider_runner import ProviderRunner, Cancelled, child_env, safeguards_flagged
-from providers import find_claude  # noqa: F401
+from providers import find_claude, note_login  # noqa: F401
 from story_cli import StorySessionUnavailable, run_story_cli
 from story_tools import (ANTIGRAVITY_NOVEL_GUIDANCE, CHUNKED_SOURCE_PROVIDERS, StoryTools, STORY_EDIT_GUIDANCE,
                          STORY_RETRY, STORY_TOOL_GUIDANCE)
@@ -1077,7 +1077,11 @@ class CharacterChat:
                 self._save_state()
             else:
                 if result_error:
+                    if self._signed_out(result_error):
+                        note_login('claude', False)
                     self._push({'type': 'error', 'text': self._explain(result_error)})
+                elif said_anything:
+                    note_login('claude', True)
                 with self.hub.cond:
                     self.busy = False
                     self._request_provider = None
@@ -1465,8 +1469,12 @@ class CharacterChat:
         self._push({'type': 'status', 'text': text.replace('{n}', part), 'work': WORK_ART[key]})
 
     @staticmethod
-    def _explain(error: str) -> str:
-        if 'authenticate' in error or 'login' in error.lower() or 'OAuth' in error:
+    def _signed_out(error: str) -> bool:
+        return 'authenticate' in error or 'login' in error.lower() or 'OAuth' in error
+
+    @classmethod
+    def _explain(cls, error: str) -> str:
+        if cls._signed_out(error):
             return ('說書人連不上 Claude：Claude Code 需要重新登入。請雙擊專案資料夾裡的 Login-Claude.cmd，'
                     '在跳出的視窗輸入 /login 照指示登入，完成後再跟我說話。')
         flagged = safeguards_flagged(error)

@@ -44,6 +44,7 @@ from picking import Picking
 from reviews import read_review, review_line, write_review
 from interject import Busy, Interject, MAX_TEXT as MAX_INTERJECTION
 from provider_runner import Cancelled
+from providers import signed_out
 from reply_format import VOICE_KEY
 from storage import atomic_write
 from discuss import ERRORS as DISCUSS_ERRORS
@@ -291,7 +292,7 @@ def create_player(cfg: dict, broker, character_lookup=None, character_ids=None):
 
     @ctx.app.get('/api/status')
     def status():
-        return {'tts': ctx.engine.status(), 'playing': ctx._playing['story']}
+        return {'tts': ctx.engine.status(), 'playing': ctx._playing['story'], 'signed_out': signed_out()}
 
 
     @ctx.app.get('/api/stories')

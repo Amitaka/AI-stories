@@ -1,6 +1,8 @@
 import { jsonBody, request } from './api'
 import { character, characters } from './character'
 
+export const LOGIN_AGAIN = 'Claude Code 的登入過期了：雙擊專案資料夾裡的 Login-Claude.cmd，在跳出的視窗輸入 /login 重新登入。'
+
 interface Profile {
   name: string
   kind: string
@@ -16,6 +18,8 @@ interface Profile {
   no_auth?: boolean
   has_api_key?: boolean
   installed?: boolean | null
+  /** What its last call told of its sign-in; null until one has. */
+  signed_in?: boolean | null
 }
 interface ModelInfo {
   kind: string
@@ -172,7 +176,9 @@ export class AISettings {
 
   private state(p: Profile) {
     if (p.kind === 'openai-compatible') return p.has_api_key || p.no_auth ? ['ok', '已設定金鑰'] : ['warn', '未設定金鑰']
-    return p.installed ? ['ok', '已安裝'] : ['warn', '未安裝']
+    if (!p.installed) return ['warn', '未安裝']
+    if (p.kind !== 'claude' || p.signed_in == null) return ['ok', '已安裝']
+    return p.signed_in ? ['ok', '已登入'] : ['warn', '登入過期']
   }
 
   private renderList() {
@@ -263,6 +269,7 @@ export class AISettings {
         : '<label class="ai-field">執行檔路徑<input id="ai-command" placeholder="留空自動尋找"></label>'}
       </details>
       <p class="panel-note">${api ? '金鑰只保存在本機伺服器。更換網址需重新填寫金鑰。'
+        : p.installed && p.signed_in === false ? LOGIN_AGAIN
         : `需先安裝並登入。${p.installed ? '' : '目前尚未找到執行檔。'}`}
         ${doc ? `<a href="${doc}" target="_blank" rel="noopener noreferrer">安裝說明</a>` : ''}</p>
       ${id.startsWith('custom-') ? '<button class="text-btn danger" id="ai-delete" type="button">刪除此接口</button>' : ''}`

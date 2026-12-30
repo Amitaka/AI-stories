@@ -334,7 +334,8 @@ export class Desk {
     if (!job || job.state === 'idle')
       return
     const problems = job.problems?.length ? `（有 ${job.problems.length} 步沒做成，可以再請她讀一次）` : ''
-    const refs = job.kind === 'refs'
+    const refs = job.kind === 'refs' || job.kind === 'style'
+    const style = job.kind === 'style'
     if (job.state === 'running') {
       el.append(h('span', { class: 'dots' }, h('i'), h('i'), h('i')),
         h('span', { textContent: `${character.name}${refs ? '在翻參考書' : '在讀稿'}：${job.step ?? ''}${job.total ? `（${job.done}／${job.total}）` : ''}` }),
@@ -344,9 +345,10 @@ export class Desk {
         }))
     }
     else {
-      el.append(h('span', { textContent: job.state === 'done' ? (refs ? `${character.name}把參考卡整理好了，在「參考資料」裡。` : `${character.name}讀完了，設定集與摘要整理好了。${problems}`)
-        : job.state === 'stopped' ? '讀到一半停下來了，已經整理的部分留著。'
-          : refs ? `參考卡沒有整理完，已經做好的留著，可以再請她接著整理：${job.step ?? ''}` : `讀稿沒有完成：${job.step ?? ''}` }),
+      el.append(h('span', { textContent: job.state === 'done' ? (style ? `${character.name}把寫法卡整理好了，在「參考資料」裡等你看過。` : refs ? `${character.name}把參考卡整理好了，在「參考資料」裡。` : `${character.name}讀完了，設定集與摘要整理好了。${problems}`)
+        : job.state === 'stopped' ? (style ? '停下來了，寫法卡還沒寫出來。' : '讀到一半停下來了，已經整理的部分留著。')
+          : style ? `寫法卡沒有整理出來，可以再請她整理一次：${job.step ?? ''}`
+            : refs ? `參考卡沒有整理完，已經做好的留著，可以再請她接著整理：${job.step ?? ''}` : `讀稿沒有完成：${job.step ?? ''}` }),
       button('知道了', () => {
         el.hidden = true
       }))

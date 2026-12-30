@@ -192,15 +192,20 @@ class DiscussTests(unittest.TestCase):
         story = self.mode.library.get('a')
         page = ('<script id="__NEXT_DATA__" type="application/json">' + json.dumps({'props': {'pageProps': {'__APOLLO_STATE__': {
             'Work:123': {'title': '本', 'totalReviewPoint': 34, 'reviewCount': 14, 'totalFollowers': 13,
-                         'totalPublicEpisodeCommentCount': 5, 'totalReadCount': 1275}}}}}) + '</script>')
+                         'totalPublicEpisodeCommentCount': 5, 'totalReadCount': 1275, 'serialStatus': 'RUNNING',
+                         'publicEpisodeCount': 125, 'lastEpisodePublishedAt': '2021-03-04T16:30:00Z'}}}}}) + '</script>')
         with patch.object(impressions, 'download', return_value=page) as download, \
                 patch.object(impressions, 'author_works', return_value='作者：作者。清單') as works:
             self.mode.refresh_standing(story)
             self.mode.standing['a'].join(3)
             self.mode.refresh_standing(story)  # A week has not passed: not read again.
-        self.assertEqual(download.call_args_list, [unittest.mock.call('https://kakuyomu.jp/works/123')])
+        # The numbers and the serial's state each read the work's page once.
+        self.assertEqual(download.call_args_list, [unittest.mock.call('https://kakuyomu.jp/works/123')] * 2)
         works.assert_called_once()
         context = self.mode.context('a')
+        # The site still calls it running; the day of the newest episode (Japan time) says otherwise.
+        self.assertIn('"原作連載狀態": "網站標示連載中，公開 125 話，最後一次更新是 2021-03-05，到今天（', context)
+        self.assertIn('年多沒有更新。網站的「連載中」只表示作者沒有標完結：照「2021 年以後就沒有更新、沒有完結」說', context)
         self.assertIn('カクヨム：★34（14 位讀者給星，每人一到三顆）、13 人追蹤、5 則應援留言、1,275 次閱覽', context)
         self.assertIn(time.strftime('%Y-%m-%d') + ' 讀到的數字', context)
         self.assertIn('## 作者在原作網站上的其他作品\n', context)
@@ -224,6 +229,7 @@ class DiscussTests(unittest.TestCase):
             self.mode.standing['a'].join(3)
         saved = json.loads(path.read_text(encoding='utf-8'))
         self.assertIn('★34', saved['text'])
+        self.assertEqual(saved['serial'], {'state': '連載中', 'chapters': 125, 'updated': '2021-03-05'})
         self.assertNotIn('works', saved)
         self.assertNotIn('作者在原作網站上的其他作品', self.mode.context('a'))
 
@@ -244,6 +250,7 @@ class DiscussTests(unittest.TestCase):
                 'Work:123': {'id': '123', 'title': '本', 'totalReviewPoint': 999},
                 'Work:7': {'id': '7', 'title': '探偵勇者', 'totalReviewPoint': 1076, 'serialStatus': 'RUNNING', 'publicEpisodeCount': 13,
                            'totalCharacterCount': 59898, 'genre': 'FANTASY', 'tagLabels': ['探偵', '異世界召喚'],
+                           'lastEpisodePublishedAt': '2019-05-01T15:00:00Z',
                            'catchphrase': '既に発動している', 'introduction': '新米女神は\n勇者を召喚する。 https://example.com/x ' + 'あ' * 300}}),
         }
         with patch.object(impressions, 'download', side_effect=pages.__getitem__), patch.object(impressions, 'PACE', 0):
@@ -251,7 +258,7 @@ class DiscussTests(unittest.TestCase):
         for url in pages:
             self.assertTrue(impressions.ALLOWED.fullmatch(url))
         self.assertTrue(text.startswith('作者：土日 月。來源是カクヨム上作者自己的作品清單，除了你們正在聊的這本，公開的作品還有 2 部，全部在這裡，評價高的在前。\n'
-                                        '- 《探偵勇者》（連載中，13 話、約 6.0 萬字，★1,076，異世界ファンタジー，標籤：探偵、異世界召喚）\n'
+                                        '- 《探偵勇者》（連載中、最後更新 2019-05-02，13 話、約 6.0 萬字，★1,076，異世界ファンタジー，標籤：探偵、異世界召喚）\n'
                                         '  簡介：既に発動している 新米女神は 勇者を召喚する。 あ'))
         self.assertTrue(text.endswith('あ…\n- 《小品》（已完結，1 話、3,200 字，★4，ホラー）'))
         self.assertNotIn('example.com', text)
@@ -261,7 +268,8 @@ class DiscussTests(unittest.TestCase):
             impressions.NAROU_AUTHOR_API.format('n8418ff'): json.dumps([{'allcount': 1}, {'ncode': 'N8418FF', 'userid': 288399, 'writer': '孫の手'}]),
             impressions.NAROU_WORKS_API.format(21, 288399): json.dumps([{'allcount': 25}, *(
                 {'title': f'作品{n}', 'ncode': f'N{n:04d}AA', 'story': '粗筋', 'genre': 201, 'noveltype': 1, 'end': n % 2,
-                 'general_all_no': 286, 'length': 2830123, 'global_point': 1000 - n} for n in range(20)),
+                 'general_all_no': 286, 'length': 2830123, 'global_point': 1000 - n,
+                 'general_lastup': '2015-04-03 19:00:00'} for n in range(20)),
                 {'title': '這本', 'ncode': 'N8418FF', 'story': '', 'genre': 201, 'noveltype': 1, 'end': 1}])}
         with patch.object(impressions, 'download', side_effect=answers.__getitem__), patch.object(impressions, 'PACE', 0):
             text = impressions.author_works({'kind': 'syosetu', 'source': {'ncode': 'N8418FF', 'author': '別名'}})
@@ -269,7 +277,7 @@ class DiscussTests(unittest.TestCase):
             self.assertTrue(impressions.ALLOWED.fullmatch(url))
         self.assertTrue(text.startswith('作者：孫の手。來源是小説家になろう上作者自己的作品清單，除了你們正在聊的這本，公開的作品還有 24 部；'
                                         '這裡是評價最高的 20 部，其他的沒有列。\n'
-                                        '- 《作品0》（已完結，286 話、約 283.0 萬字，総合評価 1,000pt，ハイファンタジー）\n  簡介：粗筋\n- 《作品1》（連載中，'))
+                                        '- 《作品0》（已完結，286 話、約 283.0 萬字，総合評価 1,000pt，ハイファンタジー）\n  簡介：粗筋\n- 《作品1》（連載中、最後更新 2015-04-03，'))
         self.assertNotIn('《這本》', text)
         only = {**answers, impressions.NAROU_WORKS_API.format(21, 288399): json.dumps([{'allcount': 1}, {'title': '這本', 'ncode': 'N8418FF'}])}
         with patch.object(impressions, 'download', side_effect=only.__getitem__), patch.object(impressions, 'PACE', 0):
@@ -290,6 +298,29 @@ class DiscussTests(unittest.TestCase):
         with patch.object(impressions, 'download', return_value='[{"allcount": 0}]'), self.assertRaises(RuntimeError):
             impressions.standing({'kind': 'syosetu', 'source': {'ncode': 'n1690na'}})
         self.assertEqual(impressions.standing({'kind': 'story', 'source': {}}), '')
+
+    def test_serial_state_is_the_label_and_the_day_of_the_newest_episode(self):
+        row = {'ncode': 'N1690NA', 'noveltype': 1, 'end': 1, 'general_all_no': 36, 'general_lastup': '2026-10-04 22:30:05'}
+        answer = lambda **changed: json.dumps([{'allcount': 1}, {**row, **changed}])
+        book = {'kind': 'syosetu', 'source': {'ncode': 'N1690NA'}}
+        with patch.object(impressions, 'download', return_value=answer()) as download:
+            state = impressions.serial(book)
+        download.assert_called_once_with(impressions.NAROU_API.format('n1690na'))
+        self.assertEqual(state, {'state': '連載中', 'chapters': 36, 'updated': '2026-10-04'})
+        self.assertEqual(impressions.serial_note(state, '2026-12-30'),
+                         '網站標示連載中，公開 36 話，最後一次更新是 2026-10-04（今天是 2026-12-30）。')
+        self.assertIn('最後一次更新是 2026-10-04，到今天（2029-01-01）已經 2 年多沒有更新。', impressions.serial_note(state, '2029-01-01'))
+        with patch.object(impressions, 'download', return_value=answer(end=0)):
+            self.assertEqual(impressions.serial_note(impressions.serial(book), '2029-01-01'),
+                             '網站標示已完結，共 36 話，最後一次更新是 2026-10-04。')
+        with patch.object(impressions, 'download', return_value=answer(noveltype=2)):
+            self.assertEqual(impressions.serial_note(impressions.serial(book), '2029-01-01'), '短篇，2026-10-04 公開。')
+        # A day that cannot be read is tried again later rather than kept as unknown.
+        with patch.object(impressions, 'download', return_value=answer(general_lastup=None)), self.assertRaises(RuntimeError):
+            impressions.serial(book)
+        self.assertEqual(impressions.serial({'kind': 'story', 'source': {}}), {})
+        for unknown in (None, {}, {'updated': ''}, {'updated': 'x'}, 'x'):
+            self.assertEqual(impressions.serial_note(unknown), '')
 
     def settle(self):
         for book in self.mode.books.values():

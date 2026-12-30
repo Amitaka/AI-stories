@@ -33,6 +33,7 @@ Antigravity 從已安裝 CLI 的 `agy models` 讀取可用模型，透過 `agy -
 ### Claude Code 與 Codex
 
 - Claude Code 使用現有安裝，登入入口為專案的 `Login-Claude.cmd`。
+- Claude Code 的登入過期時，插話、吐槽、跑團等寫不出來就改用備用台詞或讓過的地方不會顯示錯誤，所以另有提示：任何一次 Claude Code 呼叫回報沒登入，伺服器就記下來，播放器右上角出現「Claude Code 的登入過期了」的通知（指向 `Login-Claude.cmd`），接口列表的 Claude Code 標成「登入過期」，接口頁面底下的說明換成同一句。下一次呼叫成功後通知自動消失、列表改標「已登入」。通知可以按 × 收起，要等登入恢復後再過期一次才會再出現；標題畫面與錄說書影片時不顯示。伺服器不主動查登入狀態：啟動後還沒有呼叫過 Claude Code 時列表只顯示「已安裝」，重啟伺服器會忘記上一次的結果。狀態在 `/api/status` 與 `/c/<人物>/api/status` 的 `signed_out`（登入過期的 CLI 種類），以及 `/api/ai-settings` 各接口的 `signed_in`（`null` 表示還不知道）。其他 CLI 的失敗訊息分不出是登入、模型還是額度，沒有這個提示。記憶整理的呼叫不更新這個狀態。
 - [Codex CLI](https://learn.chatgpt.com/docs/cli) 使用 `codex login` 登入；`codex login status` 可確認狀態。播放器使用唯讀沙箱並忽略使用者的 `config.toml`，但 Codex 仍會讀取全域的 `~/.codex/AGENTS.md`（即 Codex 桌面版「設定 → 個人化」編輯的那份），裡面的人設指示會一起送進播放器的呼叫。點故事可用 `codex exec resume` 續接，閒聊使用非持久工作階段。
 - 閒聊、讀後討論等語音對話每次透過 Claude Code 以外的 CLI 回話，都會在該對話資料夾寫下 `last_reply.log`：開始時間、接口、模型、強度與是否開放搜尋，以及每個步驟（搜尋關鍵字、回覆、用量）抵達的秒數和結束狀態；CLI 以失敗結束時另記它最後印出的幾行錯誤訊息（`stderr`）。下一則回覆開始時覆寫。Antigravity 被 Google 的內容安全審查擋下時，播放器顯示的是審查擋下而不是登入提示。回覆很慢時，看它判斷是在搜尋、在生成，還是遲遲沒有輸出。
 
@@ -84,6 +85,8 @@ Claude Code 使用自身的檔案工具。Codex、Antigravity 與 Grok Build 在
 Antigravity 已知會讓一輪提早結束的兩種情況：她改用內建的 shell 指令時播放器拒絕授權，CLI 會取消整輪；Google 端回 HTTP 400（她送出的工具呼叫格式壞掉）時 CLI 也直接結束，播放器收不到原因。所以 Antigravity 這一輪讀了原文卻沒上架就停下、她也沒有請使用者做選擇時，播放器自己再請她接著寫一次：先在同一段對話送一句接續提示（`story_tools.py` 的 `STORY_RETRY`），那一句送不進去（中斷的那一輪可能讓工作階段無法續接）就換新的工作階段把原本的請求重送一次，她從書的資料夾接上。重試後仍沒上架才顯示停下的提示，那時再說「繼續」。按停止不重試；Grok Build 不重試。離線測試涵蓋這三條路徑，尚未在播放器遇到真實的中斷來驗證，出過 HTTP 400 的工作階段能不能續接也未確認。逐步紀錄在 `~/.gemini/antigravity-cli/brain/<工作階段>/.system_generated/logs/transcript.jsonl`，工作階段編號見該人物 `stories/_chat/session.json`。
 
 已驗證接口設定保存與切換、關閉開關時強制使用預設接口、人物與模式隔離、金鑰遮蔽及清除、模型與角色書傳遞、各 CLI 官方輸出格式解析、本機 HTTP API 實際傳輸、模擬接口故事寫入，以及網頁設定操作。
+
+Claude Code 登入過期的提示：離線測試涵蓋呼叫回報沒登入時記下、其他失敗不改變狀態、呼叫成功後清除，以及設定資料帶出 `signed_in`；通知的樣式與收起按鈕已在預覽播放器看過（直接把元素顯示出來）。已在實際的伺服器確認登入有效時一則插話寫成功後 `signed_in` 變成 `true`。尚未在登入真的過期的伺服器上確認通知自動出現與登入後消失，設定頁的「登入過期」「已登入」標示也還沒實際看過。
 
 已用登入的 Codex、Grok Build 與 Antigravity 驗證本機故事工具讀檔和跨輪續接。已用本機相容 API 驗證函式呼叫、續接與上架。DeepSeek 真實帳號、長篇生成和語音播放仍待確認。
 

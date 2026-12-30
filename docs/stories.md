@@ -73,4 +73,6 @@ Kakuyomu 沒有官方 API，工具讀取頁面的 `script#__NEXT_DATA__` → `pr
 - 已經抓過的話不會自動補圖：`fetch` 遇到既有的 `ch_NNN.txt` 直接沿用，要補圖得在命令列加 `--force` 重抓（播放器的原生工具不能帶 `--force`）。已寫好的段落也不會自動改，要用章節面板的重寫。
 - 誰看得到圖：Claude Code 直接用 Read 讀圖檔；Codex CLI 用故事工具的 `view_image`（伺服器把圖縮到長邊 1568 px 以內、重新編碼後以 MCP 圖片內容回傳）。Antigravity、Grok Build 與 API 接口沒有 `view_image`，對圖檔呼叫 `read_file` 會收到「這個接口看不到圖片」，照看不到圖的規則寫。規則見 `.claude/skills/ai-story/SKILL.md` 流程 B 的「原文附的圖」。
 
+最後更新的日子：兩站 `search`、`info` 的每部作品有 `first_published`（開始投稿的日子）、`last_updated`（最新一話公開的日子，日本時間；なろう是 API 的 `general_lastup`，カクヨム是作品的 `lastEpisodePublishedAt`）與 `days_since_update`（那天到查詢當天過了幾天，查不到日期時為 `null`；人物不一定知道今天的年份，所以由工具算）。`end` 的 `ongoing` 只表示作者沒有標完結：`SKILL.md` 流程 B 與 `chat-mode.md` 規定 `days_since_update` 在 365 以上的連載當成停更介紹，推薦小卡寫「停更」。`fetch` 寫的來源 `meta.json` 留 `first_published` 與 `last_updated`（抓原文當天的值），不留天數。這一項沒有機械檢查，只靠規則。讀後討論的提示另外由伺服器讀，見 [模式](modes.md) 的「原作連載狀態」。
+
 追連載：`meta.json` 的 `total_chapters` 是寫稿當時的話數，講到當時最新一話的連載在書架上會沒有「聽後續」。伺服器（`app/server/serials.py`）啟動時與之後每 10 分鐘巡一次各人物書架，對「已講到已知最後一話、`status` 不是 `complete`」的なろう／カクヨム書，用 `tools/syosetu.py`／`tools/kakuyomu.py` 的 `info` 問來源目前的公開話數，同一本至少隔 2 小時才再問（失敗也算一次）。結果存在該人物的 `stories/_talk/serials.json`，不改 `meta.json`；書架與播放器拿到的 `source.total_chapters` 會換成問到的數字，直到 `meta.json` 之後被重新寫過（續寫時說書人照來源填新的話數）。還有未講話數的書與 `complete` 的書不問；完結後原作又加番外的情況不會自動出現「聽後續」。

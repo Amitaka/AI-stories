@@ -142,7 +142,9 @@ export async function openRefs(desk: BibleDesk, show = '', said = '') {
   const work = desk.work
   if (!work)
     return
-  let data: { refs: Ref[], shelf: { id: string, title: string }[], job: Job, compendia?: { id: string, title: string, cards: number }[] }
+  let data: { refs: Ref[], shelf: { id: string, title: string }[], job: Job, compendia?: { id: string, title: string, cards: number }[],
+    /** Taken off this work, their cards kept: hung again they are as they were. */
+    shelved?: { id: string, title: string, owner: string, kind: string, cards: number }[] }
   try {
     data = await api(`/works/${work.id}/refs`)
   }
@@ -179,8 +181,10 @@ export async function openRefs(desk: BibleDesk, show = '', said = '') {
       () => void openRefs(desk, ref.id, '存好了。')), 'primary')
   const drop = (ref: Ref) =>
     sure('拿掉這本', '確定拿掉？',
-      () => void act(() => api(`/works/${work.id}/refs/${ref.id}`, 'DELETE'), () => void openRefs(desk)), '',
-      ref.cards ? `不再掛《${ref.title}》，這部作品裡整理出來的 ${ref.cards} 張卡會一起刪掉` : `不再掛《${ref.title}》`)
+      () => void act(() => api(`/works/${work.id}/refs/${ref.id}`, 'DELETE'),
+        () => void openRefs(desk, '', ref.cards ? `拿掉了。${ref.cards} 張卡留著，重新掛上就接回來；要刪掉在「＋掛書或圖鑑」。` : '拿掉了。')), '',
+      (ref.cards ? `不再掛《${ref.title}》，她不會再拿到這 ${ref.cards} 張卡。卡片留在這部作品裡，重新掛上就接回來` : `不再掛《${ref.title}》`)
+      + (data.refs.some(r => r.kind === 'style' && r.of === ref.id) ? '。從這本書整理的寫法卡不受影響，繼續掛著' : ''))
   /** A collection of cards that is no one's book: nothing of a shelf to show, nothing for her to go through. */
   const compendium = (ref: Ref) => {
     const area = h('textarea', { rows: 12, spellcheck: false, value: ref.text })
@@ -199,9 +203,61 @@ export async function openRefs(desk: BibleDesk, show = '', said = '') {
       drop(ref),
       status)
   }
+  /** Cards on how a book is written, made from the parts he picked: handed to her every time once he has kept them. */
+  const style = (ref: Ref) => {
+    const area = h('textarea', { rows: 14, spellcheck: false, value: ref.text })
+    pane.replaceChildren(
+      h('p', { class: 'panel-note', textContent: `《${ref.title}》${ref.author ? `（${ref.author}）` : ''}　寫法卡：${ref.cards} 張` }),
+      h('p', { class: ref.draft ? '' : 'panel-note', textContent: ref.draft
+        ? `這是${ref.owner_name || character.name}整理出來的草稿，還沒開始用。哪裡好笑、哪裡感人是你的感受：看一遍，改成你的說法、刪掉不對的，按「存起來」之後才會帶進對話。`
+        : '這幾張每一則都帶著，不用提到名稱：聊、改一版、故事設計與起草時，她朝這種寫法提案。借的是安排，不是那本書的角色與句子。' }),
+      h('p', { class: 'panel-note', textContent: '一張卡一節，用「## 做法名稱」開頭。和其他方向卡合計只帶 4000 字，裝不下的那張會被略過，所以越短越好。要換幾個段落重新整理，到那本書的分頁按「請她整理寫法」。那本書拿掉以後這幾張照樣掛著。' }),
+      area,
+      starts(ref, '寫法卡'))
+    actions.replaceChildren(
+      button(ref.draft ? '存起來，開始用' : '存起來', () => void act(() => api(`/works/${work.id}/refs/${ref.id}`, 'PUT', { text: area.value }),
+        () => void openRefs(desk, ref.id, ref.draft ? '存好了，下一則開始帶著。' : '存好了。')), 'primary'),
+      drop(ref),
+      status)
+  }
+  /** Picking the parts of a book whose writing he liked, for her to take apart. */
+  const study = (ref: Ref) => {
+    const made = data.refs.find(r => r.kind === 'style' && r.of === ref.id)
+    const parts = ref.parts ?? []
+    const picked = new Set<number>()
+    const count = h('span', { class: 'panel-note' })
+    const liked = h('textarea', { rows: 3, maxLength: 600, placeholder: '可以不填。例如：誤會越疊越高的地方很好笑；主角明明很強卻為了小事煩惱；每一篇最後都有點感人。' })
+    const start = button('請她開始', () => void act(async () => {
+      work.job = await api<Job>(`/works/${work.id}/refs/${ref.id}/style`, 'POST', { parts: [...picked], liked: liked.value })
+    }, () => {
+      desk.closeDialog()
+      desk.watchJob()
+    }), 'primary', '會用到她寫稿的接口：每個段落讀一次，最後再寫成卡片，大約幾分鐘')
+    const told = () => {
+      count.textContent = `挑了 ${picked.size} 段（要 2 到 6 段）`
+      start.disabled = picked.size < 2 || picked.size > 6
+    }
+    const list = h('div', { class: 'desk-part-list' }, ...parts.map(p =>
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', onchange: (e) => {
+        (e.target as HTMLInputElement).checked ? picked.add(p.part) : picked.delete(p.part)
+        told()
+      } }), ` ${p.title}`)))
+    pane.replaceChildren(
+      h('p', { textContent: `覺得《${ref.title}》的節奏、反差或哪種好笑寫得好，想知道它是怎麼做到的：挑幾段你印象最深的，${character.name}一段一段拆開來看，再把幾段都用到的做法寫成最多五張寫法卡。` }),
+      h('p', { class: 'panel-note', textContent: '只挑你真的覺得好的段落，兩段以上都出現的做法才算這本書的寫法。這本書是改編作品時，她會對著原作的那幾話看。' }),
+      list,
+      count,
+      h('p', { class: 'panel-note', textContent: '你覺得這本書好在哪：' }),
+      liked,
+      ...(made ? [h('p', { class: 'panel-note', textContent: `這本書已經有 ${made.cards} 張寫法卡。重新整理時她會看著現在的版本改，寫出來的仍然是草稿，要你再看過才會用。` })] : []))
+    actions.replaceChildren(start, button('回到這本書', () => pick(ref.id)), status)
+    told()
+  }
   const book = (ref: Ref) => {
     if (ref.kind === 'compendium')
       return compendium(ref)
+    if (ref.kind === 'style')
+      return style(ref)
     const area = h('textarea', { rows: 10, spellcheck: false, value: ref.text })
     // What she is given of the book itself, cards or no cards: so he sees what hanging it brings.
     const note = ref.note ?? {}
@@ -227,7 +283,7 @@ export async function openRefs(desk: BibleDesk, show = '', said = '') {
     pane.replaceChildren(
       h('p', { class: 'panel-note', textContent: `《${ref.title}》${ref.author ? `（${ref.author}）` : ''}` }),
       knows,
-      h('p', { class: 'panel-note', textContent: `參考卡：${ref.cards} 張。${state}想借書裡的設定（怪物、物品、寫法）才需要整理；只想讓她知道你的心得，掛著就夠了。` }),
+      h('p', { class: 'panel-note', textContent: `參考卡：${ref.cards} 張。${state}想借書裡的設定（怪物、物品、世界觀）才需要整理；只想讓她知道你的心得，掛著就夠了。喜歡的是這本書的節奏與寫法，用「請她整理寫法」。` }),
       h('p', { class: 'panel-note', textContent: '一張卡一節，用「## 名稱（別名、別名）」開頭。聊到卡片的名稱或別名時她會拿到那一張，也可以自己查。這是別人的書，不會寫進設定集。' }),
       area,
       starts(ref, '書'))
@@ -241,6 +297,9 @@ export async function openRefs(desk: BibleDesk, show = '', said = '') {
             desk.watchJob()
           }), '', '會用到她寫稿的接口，一本書要幾分鐘到十幾分鐘')]
         : []),
+      ...(ref.here && (ref.parts?.length ?? 0) >= 2 && !running
+        ? [button('請她整理寫法', () => study(ref), '', '不是整理設定，而是這本書怎麼寫：挑幾段你覺得寫得好的，她拆出節奏與反差的做法，寫成每一則都帶著的寫法卡')]
+        : []),
       drop(ref),
       status)
   }
@@ -248,7 +307,19 @@ export async function openRefs(desk: BibleDesk, show = '', said = '') {
     const choice = h('select', {}, ...data.shelf.map(b => h('option', { value: b.id, textContent: b.title })))
     const ready = data.compendia ?? []
     const set = h('select', {}, ...ready.map(c => h('option', { value: c.id, textContent: `${c.title}（${c.cards} 張）` })))
+    const kept = (data.shelved ?? []).filter(k => k.cards)
     pane.replaceChildren(
+      ...(kept.length
+        ? [h('p', { textContent: '拿掉以後卡片還留著的：書從下面重新掛上，卡片和整理到哪裡都接回來；寫法卡按「掛回來」。' }),
+            ...kept.map(k => h('div', { class: 'desk-actions' },
+              h('span', { class: 'panel-note', textContent: `《${k.title}》${k.cards} 張` }),
+              ...(k.kind === 'style'
+                ? [button('掛回來', () => void act(() => api(`/works/${work.id}/refs`, 'POST', { kept: k.id }), () => void openRefs(desk, k.id)))]
+                : []),
+              sure('刪掉這些卡', '確定刪掉？', () => void act(() => api(`/works/${work.id}/refs/${k.id}/kept`, 'DELETE'),
+                () => void openRefs(desk, '', '刪掉了。')), '', '刪了找不回來'))),
+            h('hr', {})]
+        : []),
       ...(ready.length
         ? [h('p', { textContent: '圖鑑是現成的參考卡，不用先聽過哪一本書：掛上就有，她聊到卡片上的名字時會拿到那一張。' }),
             h('div', { class: 'desk-actions' }, set,
@@ -272,7 +343,7 @@ export async function openRefs(desk: BibleDesk, show = '', said = '') {
     ref ? book(ref) : add()
   }
   for (const ref of data.refs) {
-    const b = h('button', { type: 'button', textContent: ref.title, onclick: () => pick(ref.id) })
+    const b = h('button', { type: 'button', textContent: ref.draft ? `${ref.title}（草稿）` : ref.title, onclick: () => pick(ref.id) })
     b.dataset.name = ref.id
     tabs.append(b)
   }
@@ -281,6 +352,6 @@ export async function openRefs(desk: BibleDesk, show = '', said = '') {
   tabs.append(plus)
   desk.dialog(`《${work.title}》的參考資料`, [tabs, pane], [], true)
   desk.overlay!.querySelector('.desk-dialog > .desk-actions')!.replaceWith(actions)
-  pick(data.refs.some(r => r.id === show) ? show : data.refs[0]?.id ?? '')
+  pick(data.refs.some(r => r.id === show) ? show : said.startsWith('拿掉了') || said === '刪掉了。' ? '' : data.refs[0]?.id ?? '')
   status.textContent = said
 }

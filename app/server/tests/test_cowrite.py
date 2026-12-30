@@ -645,11 +645,78 @@ class CowriteTests(unittest.TestCase):
         # He edits the cards himself, and takes the book away again.
         self.client.put(f'{url}/book', json={'text': '## 米·戈\n我自己改的。\n'}).raise_for_status()
         self.assertEqual(self.client.get(url).json()['refs'][0]['cards'], 1)
+        upto = self.client.get(url).json()['refs'][0]['upto']
         self.client.delete(f'{url}/book').raise_for_status()
-        self.assertEqual(self.client.get(url).json()['refs'], [])
-        self.assertFalse((self.root / 'works' / self.work / 'refs/book.md').exists())
+        seen = self.client.get(url).json()
+        self.assertEqual((seen['refs'], [(k['id'], k['title'], k['cards']) for k in seen['shelved']], [b['id'] for b in seen['shelf']]),
+                         ([], [('book', '測試故事', 1)], ['book']))
         self.say({'text': '米·戈呢'}).raise_for_status()
         self.assertFalse(any(k.startswith('參考') for k in json.loads(self.asked('聊')[-1][2])))
+        # Taken away, the cards are handed to no one but kept: hung again, the book is as it was.
+        self.client.post(url, json={'story': 'book'}).raise_for_status()
+        seen = self.client.get(url).json()
+        self.assertEqual((seen['refs'][0]['text'], seen['refs'][0]['upto'], seen['refs'][0]['waiting'], seen['shelved']),
+                         ('## 米·戈\n我自己改的。\n', upto, False, []))
+        # Deleting them for good is asked for apart, of a book that is off the work.
+        self.assertEqual(self.client.delete(f'{url}/book/kept').status_code, 404)
+        self.client.delete(f'{url}/book').raise_for_status()
+        self.client.delete(f'{url}/book/kept').raise_for_status()
+        self.assertEqual(self.client.get(url).json()['shelved'], [])
+        self.assertFalse((self.root / 'works' / self.work / 'refs/book.md').exists())
+        self.client.post(url, json={'story': 'book'}).raise_for_status()
+        self.assertEqual((self.client.get(url).json()['refs'][0]['cards'], self.client.get(url).json()['refs'][0]['upto']), (0, 0))
+
+    def test_the_way_a_book_is_written_becomes_cards_she_is_handed_once_he_keeps_them(self):
+        url = f'{self.api}/works/{self.work}/refs'
+        self.client.post('/c/claude/api/stories/book/progress', json={'index': 2, 'total': 3, 'finished': True}).raise_for_status()
+        self.client.post(url, json={'story': 'book'}).raise_for_status()
+        parts = [p['part'] for p in self.client.get(url).json()['refs'][0]['parts']]
+        self.assertGreaterEqual(len(parts), 2)
+        # A part or two is not enough to tell a habit from a chance, and what he has not heard is not his to pick.
+        for bad in ([parts[0]], [parts[0], 99], 'x'):
+            self.assertEqual(self.client.post(f'{url}/book/style', json={'parts': bad}).status_code, 400)
+        self.replies['拆寫法'] = '<study>' + '讀者以為他要拔劍，他卻先道歉；鋪了三段才收，落差來自旁人的誤會。' * 3 + '</study>'
+        self.replies['寫法卡'] = ('<card title="認真才好笑">是什麼：主角照著錯的前提把事情做到最好。\n什麼會弄壞它：讓他自己吐槽。</card>'
+                               '<card title="感人的一拍">是什麼：誤會在那一刻剛好是真的。</card>')
+        self.client.post(f'{url}/book/style', json={'parts': parts[:2], 'liked': '節奏很妙，好笑又感人'}).raise_for_status()
+        self.assertEqual(self.wait()['state'], 'done')
+        self.assertEqual(len(self.asked('拆寫法')), 2)
+        study = json.loads(self.asked('拆寫法')[0][2])
+        self.assertEqual((study['參考書']['書名'], study['他說這本書好在哪']), ('測試故事', '節奏很妙，好笑又感人'))
+        self.assertTrue(study['這一場']['你講給他聽的版本'])
+        self.assertFalse(self.asked('拆寫法')[0][4])
+        sent = json.loads(self.asked('寫法卡')[-1][2])
+        self.assertEqual((len(sent['逐場拆解']), '已經有的卡片' in sent), (2, False))
+        book, style = self.client.get(url).json()['refs']
+        self.assertEqual((style['id'], style['kind'], style['of'], style['title'], style['cards'], style['draft']),
+                         ('compass-book', 'style', 'book', '寫法：測試故事', 2, True))
+        self.assertEqual(book['cards'], 0)
+        # Her draft is not in use until he has gone over it and kept it.
+        compass = lambda: [v for k, v in json.loads(self.asked('聊')[-1][2]).items() if k.startswith('他想寫的故事')]
+        self.say({'text': '這一場想寫得好笑一點'}).raise_for_status()
+        self.assertEqual(compass(), [])
+        self.client.put(f'{url}/compass-book', json={'text': style['text'] + '## 禁忌\n不解釋笑點。\n'}).raise_for_status()
+        self.assertNotIn('draft', self.client.get(url).json()['refs'][1])
+        self.say({'text': '這一場想寫得好笑一點'}).raise_for_status()
+        self.assertEqual((compass()[0][0]['書'], len(compass()[0][0]['卡片'])), ('寫法：測試故事', 3))
+        # Made again, she is shown what he kept, and what she writes waits for him once more.
+        self.client.post(f'{url}/book/style', json={'parts': parts[:2]}).raise_for_status()
+        self.assertEqual(self.wait()['state'], 'done')
+        self.assertIn('不解釋笑點', json.loads(self.asked('寫法卡')[-1][2])['已經有的卡片'])
+        self.assertTrue(self.client.get(url).json()['refs'][1]['draft'])
+        # Cards are made of a book, not of cards; once made they are his direction, the book hung or not.
+        self.assertEqual(self.client.post(f'{url}/compass-book/style', json={'parts': parts[:2]}).status_code, 400)
+        self.client.delete(f'{url}/book').raise_for_status()
+        seen = self.client.get(url).json()
+        self.assertEqual(([(r['id'], r['cards']) for r in seen['refs']], seen['shelved']), ([('compass-book', 2)], []))
+        # Taken off on their own they are kept, and hung again as they were without the book.
+        self.client.delete(f'{url}/compass-book').raise_for_status()
+        seen = self.client.get(url).json()
+        self.assertEqual((seen['refs'], [(k['id'], k['kind'], k['cards']) for k in seen['shelved']]), ([], [('compass-book', 'style', 2)]))
+        self.assertEqual(self.client.post(url, json={'kept': 'book'}).status_code, 404)
+        self.client.post(url, json={'kept': 'compass-book'}).raise_for_status()
+        seen = self.client.get(url).json()
+        self.assertEqual(([(r['id'], r.get('draft')) for r in seen['refs']], seen['shelved']), ([('compass-book', True)], []))
 
     def test_she_looks_up_the_cards_she_wants_instead_of_asking_him_to_name_them(self):
         url = f'{self.api}/works/{self.work}/refs'

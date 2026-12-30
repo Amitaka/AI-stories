@@ -84,7 +84,8 @@ class KakuyomuTests(unittest.TestCase):
                 work('3', introduction='テレビアニメ放送'), work('4', tagLabels=['アニメ第２期']),
                 work('5', isPublic=False), work('6', isCruel=True, isViolent=True), work('7', isSexual=True),
                 work('8', publicEpisodeCount=1), work('9'), work('10', genre='SF'),
-                work('11', title='書籍化・漫画化', serialStatus='RUNNING')]
+                work('11', title='書籍化・漫画化', serialStatus='RUNNING', publishedAt='2019-01-01T00:00:00Z',
+                     lastEpisodePublishedAt='2021-03-04T16:30:00Z')]
         with patch.object(kakuyomu, '_request', return_value=page(rows)) as request:
             result = kakuyomu.search(word='猫', genre='fantasy', order='weekly',
                                      exclude_anime=True, exclude='9', limit=3)
@@ -94,6 +95,10 @@ class KakuyomuTests(unittest.TestCase):
                          ('猫の作者', 'kakuyomu', '異世界奇幻'))
         self.assertEqual((novel['chapters'], novel['length'], novel['global_point'], novel['end']),
                          (12, 45678, 1234, 'ongoing'))
+        # Still marked as running: the day of the newest episode (Japan time) is what tells when it stopped.
+        self.assertEqual((novel['first_published'], novel['last_updated']), ('2019-01-01', '2021-03-05'))
+        self.assertGreater(novel['days_since_update'], 365)
+        self.assertEqual((result['novels'][0]['last_updated'], result['novels'][0]['days_since_update']), ('', None))
         self.assertEqual(result['scanned'], len(rows))
         query = parse_qs(urlsplit(request.call_args.args[0]).query)
         self.assertEqual(query['genre_name'], ['fantasy'])

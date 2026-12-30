@@ -37,6 +37,32 @@ class ClaudeLoginTests(unittest.TestCase):
         self.assertFalse(claude_login_expired(''))
         self.assertFalse(claude_login_expired('[]'))
 
+    def test_a_call_that_finds_claude_signed_out_is_remembered_until_one_goes_through(self):
+        expired = json.dumps({'is_error': True, 'result': 'Failed to authenticate: this login reached its time limit'})
+        answered = json.dumps({'is_error': False, 'result': '[smile]你好'})
+        overloaded = json.dumps({'is_error': True, 'result': 'API Error: 529 Overloaded'})
+
+        def call(out, code):
+            runner = ProviderRunner({'kind': 'claude', 'name': 'Claude Code', 'command': 'claude.exe'})
+            with patch.object(ProviderSettings, 'executable', return_value='claude.exe'), \
+                    patch('provider_runner.subprocess.Popen', return_value=cli_proc(out, code)):
+                return runner.complete('角色書', '你好', {})
+
+        with patch.dict(providers.SIGNED_IN, clear=True):
+            self.assertEqual(providers.signed_out(), [])
+            with self.assertRaisesRegex(ValueError, 'Login-Claude.cmd'):
+                call(expired, 1)
+            self.assertEqual(providers.signed_out(), ['claude'])
+            with self.assertRaises(ValueError):
+                call(overloaded, 1)  # Another kind of failure tells nothing about the sign-in.
+            self.assertEqual(providers.signed_out(), ['claude'])
+            with tempfile.TemporaryDirectory() as tmp:
+                listed = ProviderSettings(Path(tmp), {}).public()['providers']
+            self.assertIs(listed['claude']['signed_in'], False)
+            self.assertIsNone(listed['codex']['signed_in'])
+            self.assertEqual(call(answered, 0), '[smile]你好')
+            self.assertEqual(providers.signed_out(), [])
+
     def test_a_path_the_desktop_app_update_removed_is_looked_up_again(self):
         # The desktop app swaps its version folder when it updates, while the server keeps running.
         with tempfile.TemporaryDirectory() as tmp:

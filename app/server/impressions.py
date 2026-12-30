@@ -4,6 +4,8 @@ asks what readers (or the author) said about the book at hand, and hands her the
 tool for it."""
 from __future__ import annotations
 
+import calendar
+import datetime
 import gzip
 import html
 import json
@@ -26,7 +28,7 @@ NAROU_WORK = 'https://ncode.syosetu.com/{}/'
 KAKUYOMU_WORK = 'https://kakuyomu.jp/works/{}'
 # The numbers なろう shows on a work's 作品情報 page: 総合評価, 評価ポイント and raters, bookmarks,
 # 感想 and レビュー.
-NAROU_API = 'https://api.syosetu.com/novelapi/api/?out=json&of=n-gp-a-ah-f-imp-r&lim=1&ncode={}'
+NAROU_API = 'https://api.syosetu.com/novelapi/api/?out=json&of=n-gp-a-ah-f-imp-r-e-ga-gl-nt&lim=1&ncode={}'
 # What the author wrote for readers outside the work: なろう's 活動報告 and カクヨム's 近況ノート,
 # one post, the list, or the author's own page that leads to it.
 BLOG_POST = re.compile(r'https?://mypage\.syosetu\.com/mypageblog/view/userid/([0-9]{1,10})/blogkey/([0-9]{1,12})(?![0-9])/?')
@@ -44,18 +46,20 @@ ALLOWED = re.compile(r'https://ncode\.syosetu\.com/n[0-9]{4}[a-z]+/|https://kaku
                      r'|https://mypage\.syosetu\.com/mypageblog/(?:view/userid/[0-9]{1,10}/blogkey/[0-9]{1,12}/'
                      r'|list/userid/[0-9]{1,10}/(?:\?p=[0-9]{1,3})?)'
                      r'|https://kakuyomu\.jp/users/[A-Za-z0-9_-]{1,40}/news(?:/[0-9]{1,24})?'
-                     r'|https://api\.syosetu\.com/novelapi/api/\?out=json&of=n-gp-a-ah-f-imp-r&lim=1&ncode=n[0-9]{4}[a-z]+'
+                     r'|https://api\.syosetu\.com/novelapi/api/\?out=json&of=n-gp-a-ah-f-imp-r-e-ga-gl-nt&lim=1&ncode=n[0-9]{4}[a-z]+'
                      r'|https://api\.syosetu\.com/novelapi/api/\?out=json&of=n-u-w&lim=1&ncode=n[0-9]{4}[a-z]+'
-                     r'|https://api\.syosetu\.com/novelapi/api/\?out=json&of=t-n-s-g-nt-e-ga-l-gp&order=hyoka&lim=[0-9]{1,3}&userid=[0-9]{1,10}'
+                     r'|https://api\.syosetu\.com/novelapi/api/\?out=json&of=t-n-s-g-nt-e-ga-l-gp-gl&order=hyoka&lim=[0-9]{1,3}&userid=[0-9]{1,10}'
                      r'|https://kakuyomu\.jp/users/[A-Za-z0-9_-]{1,40}/works')
 # The author's other works, as the site lists them: なろう's API by the author's number, best rated
 # first, and the works tab of a カクヨム account.
 NAROU_AUTHOR_API = 'https://api.syosetu.com/novelapi/api/?out=json&of=n-u-w&lim=1&ncode={}'
-NAROU_WORKS_API = 'https://api.syosetu.com/novelapi/api/?out=json&of=t-n-s-g-nt-e-ga-l-gp&order=hyoka&lim={}&userid={}'
+NAROU_WORKS_API = 'https://api.syosetu.com/novelapi/api/?out=json&of=t-n-s-g-nt-e-ga-l-gp-gl&order=hyoka&lim={}&userid={}'
 KAKUYOMU_WORKS = 'https://kakuyomu.jp/users/{}/works'
 # Works listed for her, and characters of each one's synopsis.
 MAX_WORKS = 20
 STORY_BUDGET = 160
+# A serial with no new episode for this long is told as stopped, whatever the site's label says.
+STALLED_DAYS = 365
 NAROU_GENRES = {101: '異世界〔恋愛〕', 102: '現実世界〔恋愛〕', 201: 'ハイファンタジー', 202: 'ローファンタジー', 301: '純文学',
                 302: 'ヒューマンドラマ', 303: '歴史', 304: '推理', 305: 'ホラー', 306: 'アクション', 307: 'コメディー',
                 401: 'VRゲーム', 402: '宇宙', 403: '空想科学', 404: 'パニック', 9901: '童話', 9902: '詩', 9903: 'エッセイ',
@@ -217,6 +221,72 @@ def standing(meta: dict) -> str:
             f'加上ブックマーク {marks:,} 件、每件算兩分）、感想 {notes:,} 件、レビュー {reviews:,} 件')
 
 
+def _day(stamp) -> str:
+    """A カクヨム time (UTC) as a day in Japan time; '' when it cannot be read."""
+    try:
+        parsed = time.strptime(str(stamp)[:19], '%Y-%m-%dT%H:%M:%S')
+    except ValueError:
+        return ''
+    return time.strftime('%Y-%m-%d', time.gmtime(calendar.timegm(parsed) + 9 * 3600))
+
+
+def _lastup(row: dict) -> str:
+    """The day なろう gives for a work's newest episode (Japan time); '' when it cannot be read."""
+    day = str(row.get('general_lastup') or '')[:10]
+    return day if re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}', day) else ''
+
+
+def serial(meta: dict) -> dict:
+    """Whether the original is still being posted, as its site shows it: the site's own label, the
+    public episodes and the day of the newest one. The label alone says a work dropped years ago
+    is still running. {} for a book of her own."""
+    source = meta.get('source') or {}
+    work = source_link(meta)
+    if not work:
+        return {}
+    if meta.get('kind') == 'kakuyomu':
+        row = _state(download(work)).get(f'Work:{source["work_id"]}')
+        if not isinstance(row, dict):
+            raise RuntimeError('頁面格式和預期的不一樣')
+        state = {'RUNNING': '連載中', 'COMPLETED': '已完結'}.get(row.get('serialStatus'), '')
+        chapters, updated = row.get('publicEpisodeCount'), _day(row.get('lastEpisodePublishedAt'))
+    else:
+        ncode = str(source['ncode']).lower()
+        try:
+            row = json.loads(download(NAROU_API.format(ncode)))[1]
+        except (ValueError, IndexError, KeyError, TypeError):
+            raise RuntimeError('なろう沒有這部作品的資料') from None
+        if not isinstance(row, dict) or str(row.get('ncode', '')).lower() != ncode:
+            raise RuntimeError('なろう沒有這部作品的資料')
+        state = '短篇' if row.get('noveltype') == 2 else '連載中' if row.get('end') == 1 else '已完結'
+        chapters, updated = row.get('general_all_no'), _lastup(row)
+    if not updated:
+        raise RuntimeError('頁面格式和預期的不一樣')
+    return {'state': state, 'chapters': chapters if type(chapters) is int and chapters > 0 else None, 'updated': updated}
+
+
+def serial_note(state, today: str | None = None) -> str:
+    """What `serial` read, as a line for her, with how long ago the newest episode is as of today
+    (the reading is kept for a week, the gap is counted when the line is made). '' when unknown."""
+    try:
+        updated = datetime.date.fromisoformat(state['updated'])
+        days = (datetime.date.fromisoformat(today or time.strftime('%Y-%m-%d')) - updated).days
+    except (KeyError, TypeError, ValueError):
+        return ''
+    today = today or time.strftime('%Y-%m-%d')
+    label, chapters = state.get('state'), state.get('chapters')
+    if label == '短篇':
+        return f'短篇，{updated} 公開。'
+    count = f'{chapters:,} 話' if type(chapters) is int else ''
+    if label == '已完結':
+        return f'網站標示已完結{"，共 " + count if count else ""}，最後一次更新是 {updated}。'
+    text = (f'網站標示連載中，' if label == '連載中' else '') + (f'公開 {count}，' if count else '') + f'最後一次更新是 {updated}'
+    if days < STALLED_DAYS:
+        return text + f'（今天是 {today}）。'
+    return (text + f'，到今天（{today}）已經 {days // 365} 年多沒有更新。網站的「連載中」只表示作者沒有標完結：'
+            f'照「{updated.year} 年以後就沒有更新、沒有完結」說，不要說它還在連載或作者還在寫；會不會再更新不知道，不猜原因。')
+
+
 def _synopsis(text) -> str:
     text = re.sub(r'\s+', ' ', re.sub(r'https?://\S+', '', str(text or ''))).strip()
     return text if len(text) <= STORY_BUDGET else text[:STORY_BUDGET] + '…'
@@ -227,6 +297,11 @@ def _size(episodes, chars) -> str:
     if type(chars) is int and chars > 0:
         parts.append(f'約 {chars / 10000:.1f} 萬字' if chars >= 10000 else f'{chars:,} 字')
     return '、'.join(parts)
+
+
+def _since(running: bool, day: str) -> str:
+    """The day of the newest episode, after the label of a work still marked as running."""
+    return f'、最後更新 {day}' if running and day else ''
 
 
 def _works(site: str, author: str, others: int, rows: list[dict]) -> str:
@@ -271,7 +346,8 @@ def author_works(meta: dict) -> str:
         found.sort(key=lambda row: -(row.get('totalReviewPoint') if type(row.get('totalReviewPoint')) is int else 0))
         total = account.get('totalPublicWorks')
         rows = [{'title': str(row['title']).strip(),
-                 'state': {'RUNNING': '連載中', 'COMPLETED': '已完結'}.get(row.get('serialStatus'), ''),
+                 'state': ({'RUNNING': '連載中', 'COMPLETED': '已完結'}.get(row.get('serialStatus'), '')
+                           + _since(row.get('serialStatus') == 'RUNNING', _day(row.get('lastEpisodePublishedAt')))),
                  'size': _size(row.get('publicEpisodeCount'), row.get('totalCharacterCount')),
                  'rating': f'★{row["totalReviewPoint"]:,}' if type(row.get('totalReviewPoint')) is int else '',
                  'genre': KAKUYOMU_GENRES.get(row.get('genre'), ''),
@@ -299,7 +375,7 @@ def author_works(meta: dict) -> str:
     except (ValueError, IndexError, KeyError, TypeError):
         raise RuntimeError('頁面格式和預期的不一樣') from None
     rows = [{'title': str(r['title']).strip(),
-             'state': '短篇' if r.get('noveltype') == 2 else '連載中' if r.get('end') == 1 else '已完結',
+             'state': '短篇' if r.get('noveltype') == 2 else '連載中' + _since(True, _lastup(r)) if r.get('end') == 1 else '已完結',
              'size': _size(r.get('general_all_no') if r.get('noveltype') != 2 else None, r.get('length')),
              'rating': f'総合評価 {r["global_point"]:,}pt' if type(r.get('global_point')) is int else '',
              'genre': NAROU_GENRES.get(r.get('genre'), ''), 'story': _synopsis(r.get('story'))}

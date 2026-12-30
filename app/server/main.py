@@ -18,7 +18,7 @@ from player_api import create_player
 from tts_config import DEFAULTS, voice_references
 from tts_engine import TTSEngine
 from stt_engine import STTEngine, add_stt_routes
-from providers import ProviderSettings, hold_antigravity_updates
+from providers import ProviderSettings, hold_antigravity_updates, signed_out
 from presence import Presence, watch
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -137,7 +137,7 @@ def create_app(root: Path = ROOT, broker=None, config=None, *, recording_stories
 
     @app.get('/api/status')
     def status():
-        return {'app': 'ai-storys', 'tts': broker.status(), 'characters': list(players)}
+        return {'app': 'ai-storys', 'tts': broker.status(), 'characters': list(players), 'signed_out': signed_out()}
 
     @app.get('/api/ai-settings')
     def ai_settings():

@@ -16,6 +16,7 @@ scanned (the documented API starting-position limit).
 from __future__ import annotations
 
 import argparse
+import datetime
 import os
 import gzip
 import json
@@ -153,7 +154,7 @@ def _request(url: str) -> bytes:
 
 def _api(params: dict[str, Any]) -> tuple[list[dict[str, Any]], int]:
     query = {"out": "json", "gzip": 5,
-             "of": "n-t-w-g-s-k-ga-l-e-gp-nt-gf", **params}
+             "of": "n-t-w-g-s-k-ga-l-e-gp-nt-gf-gl", **params}
     url = API_URL + "?" + urlencode(query)
     payload = json.loads(_request(url).decode("utf-8-sig"))
     if not isinstance(payload, list) or not payload or "allcount" not in payload[0]:
@@ -161,9 +162,19 @@ def _api(params: dict[str, Any]) -> tuple[list[dict[str, Any]], int]:
     return payload[1:], int(payload[0]["allcount"])
 
 
+def _days_since(day: str) -> int | None:
+    """Days from a YYYY-MM-DD day to today; None when the day is unknown. The reader of the tool's
+    output may not know today's date, so the gap is counted here."""
+    try:
+        return max(0, (datetime.date.today() - datetime.date.fromisoformat(day)).days)
+    except ValueError:
+        return None
+
+
 def _novel(row: dict[str, Any]) -> dict[str, Any]:
     code = _ncode(row["ncode"])
     genre = int(row["genre"])
+    updated = str(row.get("general_lastup") or "")[:10]
     return {
         "ncode": code, "title": row["title"], "writer": row["writer"],
         "genre": genre, "genre_zh": GENRES.get(genre, ("", "未知類別"))[1],
@@ -173,6 +184,9 @@ def _novel(row: dict[str, Any]) -> dict[str, Any]:
         "global_point": int(row["global_point"]), "url": NOVEL_URL + code + "/",
         "novel_type": int(row.get("novel_type", row.get("noveltype", 1))),
         "first_published": str(row.get("general_firstup") or "")[:10],
+        # The day the newest episode was posted (Japan time): "ongoing" only means the author
+        # never marked the work finished, so this is what tells a live serial from a dropped one.
+        "last_updated": updated, "days_since_update": _days_since(updated),
     }
 
 
@@ -437,6 +451,7 @@ def fetch(ncode: str, start: int, end: int, out_dir: str | Path, *,
             images = sorted(p.name for p in (out / source_images.FOLDER).glob(f"{path.stem}_*"))
         files.append({"chapter": number, "path": str(path), "url": url,
                       "published_at": published.get(number, ""), "chars": len(text), "skipped": skipped, "images": images})
+    novel.pop("days_since_update", None)  # true on the day of the fetch only
     meta = {**novel, "requested_range": {"from": start, "to": end},
             "fetched_range": {"from": start, "to": actual_end},
             "fetch_time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),

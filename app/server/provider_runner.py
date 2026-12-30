@@ -15,7 +15,7 @@ import threading
 import time
 from urllib.parse import urlsplit
 
-from providers import ProviderSettings, antigravity_env, current_claude
+from providers import LOGIN_AGAIN, ProviderSettings, antigravity_env, current_claude, note_login
 from story_tools import story_tool_definitions
 
 
@@ -300,7 +300,8 @@ class ProviderRunner:
                 self.check()
                 if self.proc.returncode:
                     if kind == 'claude' and claude_login_expired(out):
-                        raise ValueError('Claude Code 的登入過期了，請在終端機執行 claude auth login 重新登入。')
+                        note_login('claude', False)
+                        raise ValueError(LOGIN_AGAIN)
                     if kind == 'claude' and safeguards_flagged(out) is not None:
                         raise ValueError(f'這一則被{safeguards_flagged(out) or "模型"}的安全審查擋下來了。'
                                          '正常的內容偶爾也會被誤判，再試一次；一直被擋的話換一個模型。')
@@ -315,6 +316,7 @@ class ProviderRunner:
                             raise ValueError(f'這一則被{flagged or "模型"}的安全審查擋下來了。正常的內容偶爾也會被誤判，'
                                              '再試一次；一直被擋的話換一個模型。')
                         raise ValueError('Claude 執行失敗。')
+                    note_login('claude', True)
                     return result.get('result', '')
                 if kind == 'codex':
                     texts = []

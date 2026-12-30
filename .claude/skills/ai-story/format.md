@@ -121,7 +121,7 @@ Kakuyomu 故事改用以下來源欄位（work_id 是純數字字串）：
   }
 ```
 
-Kakuyomu 原文放在 `stories/_sources/kakuyomu-<work_id>/ch_NNN.txt`，來源 `meta.json` 含 `site`、`work_id` 與 `fetched_range: {"from": 1, "to": 10}`。なろう原文仍放在 `stories/_sources/<ncode>/`。兩站來源 `meta.json` 的 `files` 每一話都有 `published_at`（公開日，日本時間，`YYYY-MM-DD`；查不到時為空字串）。兩站原文附的圖存在來源資料夾的 `img/ch_NNN_KK.<副檔名>`，原文裡以「［原文附圖：img/檔名］」標出位置。兩站的續集都把 `chapters_covered` 第二個數字改成實際進度（例如 `[1, 20]`），`total_chapters` 填來源目前的公開話數；尚未寫完本批原文時，播放器可依來源 manifest 接續讀稿與寫稿。
+Kakuyomu 原文放在 `stories/_sources/kakuyomu-<work_id>/ch_NNN.txt`，來源 `meta.json` 含 `site`、`work_id` 與 `fetched_range: {"from": 1, "to": 10}`。なろう原文仍放在 `stories/_sources/<ncode>/`。兩站來源 `meta.json` 的 `files` 每一話都有 `published_at`（公開日，日本時間，`YYYY-MM-DD`；查不到時為空字串）；作品本身有 `first_published`（開始投稿的日子）與 `last_updated`（抓原文當時最新一話公開的日子），`end` 是網站的標示，`ongoing` 只表示作者沒有標完結。兩站原文附的圖存在來源資料夾的 `img/ch_NNN_KK.<副檔名>`，原文裡以「［原文附圖：img/檔名］」標出位置。兩站的續集都把 `chapters_covered` 第二個數字改成實際進度（例如 `[1, 20]`），`total_chapters` 填來源目前的公開話數；尚未寫完本批原文時，播放器可依來源 manifest 接續讀稿與寫稿。
 
 創作桌的作品（`kind: "cowrite"`）用以下來源欄位，沒有網址；`work_id` 照來源 `meta.json` 寫（形如 `20261204-b0dda0`），`author` 是主筆的名字：
 

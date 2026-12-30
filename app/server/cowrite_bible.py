@@ -4,17 +4,57 @@ Both are long jobs of many calls, run one at a time and stopped from the page.""
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 from pathlib import Path
 
-from cowrite_store import WorkError
+from cowrite_store import MAX_REFS, WorkError
 from discuss import furthest
+from story import source_folder
 from provider_runner import Cancelled
 from reading import ReadingLog
 from storage import atomic_json
 from cowrite_text import (BUILD_DEADLINE, Busy, CARD_CHUNK, CARD_LIMIT, CARD_TAG, ENTRY_TAG, NOTE_FILES,
-                          REFERENCE_CHUNK, SPACE, SUMMARY_CHUNK, SUMMARY_TAG, TASKS, glossary_rows, log)
+                          REFERENCE_CHUNK, SPACE, STUDY_TAG, STYLE_CARD, STYLE_CARDS, STYLE_LIKED, STYLE_PARTS,
+                          STYLE_SOURCE, SUMMARY_CHUNK, SUMMARY_TAG, TASKS, glossary_rows, log)
+
+# 「第３話～第５話（前）」: the chapters of the original a part of the book was told from.
+_EPISODES = re.compile(r'第([0-9０-９〇一二三四五六七八九十百]+)話(?:[～〜~－-]第?([0-9０-９〇一二三四五六七八九十百]+)話)?')
+_KANJI = {c: n for n, c in enumerate('〇一二三四五六七八九')}
+
+
+def _number(text: str) -> int:
+    if text.isdigit():
+        return int(text)
+    total, digit = 0, 0
+    for c in text:
+        if c in _KANJI:
+            digit = digit * 10 + _KANJI[c]
+        else:
+            total += (digit or 1) * {'十': 10, '百': 100}[c]
+            digit = 0
+    return total + digit
+
+
+def original_of(story, heading: str) -> str:
+    """The fetched original a part was told from, by the chapters its heading names; '' when the
+    book is no adaptation, the heading names none, or a chapter is not kept."""
+    folder = source_folder(story.path, story.meta)
+    found = _EPISODES.search(heading or '')
+    if folder is None or found is None:
+        return ''
+    first = _number(found[1])
+    last = _number(found[2]) if found[2] else first
+    if not 0 < first <= last < first + 6:
+        return ''
+    texts = []
+    for chapter in range(first, last + 1):
+        try:
+            texts.append((folder / f'ch_{chapter:03d}.txt').read_text(encoding='utf-8').strip())
+        except (OSError, UnicodeError):
+            return ''
+    return '\n\n'.join(texts)[:STYLE_SOURCE]
 
 
 class BibleBuild:
@@ -76,7 +116,15 @@ class BibleBuild:
             # The book is on the shelf of whoever it was taken from; another's book of the same
             # folder name is a different book.
             story, limit = self.heard(row['id']) if row.get('owner') == self.who else (None, 0)
+            if row.get('kind') == 'style':
+                # Cards on how a book is written: hers to make again while the book is on her shelf.
+                rows.append({**row, 'note': {}, 'text': self.works.ref_text(work_id, row['id']),
+                             'default': (row['id'], row.get('owner', '')) in starting,
+                             'cards': len(self.works.ref_cards(work_id, row['id'])), 'fresh': 0,
+                             'here': False, 'waiting': False, 'unheard': False})
+                continue
             rows.append({**row, 'note': self.book_note(row['id']) if row.get('owner') == self.who else {},
+                         'parts': self.heard_parts(story, limit),
                          'text': self.works.ref_text(work_id, row['id']),
                          'default': (row['id'], row.get('owner', '')) in starting,
                          'cards': len(self.works.ref_cards(work_id, row['id'])),
@@ -84,6 +132,95 @@ class BibleBuild:
                          'here': story is not None, 'waiting': limit > row['upto'],
                          'unheard': story is not None and limit < len(story.segments)})
         return rows
+
+
+    @staticmethod
+    def heard_parts(story, limit: int) -> list[dict]:
+        """The parts of the book he has heard the start of, to pick from: [{part, title}]."""
+        if story is None or story.meta.get('cowrite'):
+            return []
+        return [{'part': s.part, 'title': s.heading['zh']} for s in story.segments[:limit] if s.heading]
+
+
+    def build_style(self, work_id: str, ref_id: str, parts: list, liked: str = '') -> dict:
+        """She takes the parts he picked apart for how they are written, and writes what they
+        share as cards."""
+        row = next((r for r in self.works.refs(work_id) if r['id'] == ref_id), None)
+        if row is None:
+            raise KeyError(ref_id)
+        job = self.jobs.get(work_id)
+        if job and job['state'] == 'running':
+            raise Busy()
+        if row.get('kind'):
+            raise WorkError('寫法要從書架上的一本書整理。')
+        story, limit = self.heard(ref_id) if row.get('owner') == self.who else (None, 0)
+        if story is None:
+            raise WorkError(f'這本書在{row.get("owner_name") or "別人"}的書架上，要請她整理。')
+        heard = {p['part'] for p in self.heard_parts(story, limit)}
+        low, high = STYLE_PARTS
+        if (not isinstance(parts, list) or not all(type(p) is int for p in parts)
+                or not low <= len(set(parts)) <= high or not set(parts) <= heard):
+            raise WorkError(f'挑 {low} 到 {high} 個你聽過、覺得寫得好的段落。')
+        if not isinstance(liked, str):
+            raise WorkError('格式不對。')
+        ident = self.works.style_id(ref_id)
+        if len(self.works.refs(work_id)) >= MAX_REFS and not any(r['id'] == ident for r in self.works.refs(work_id)):
+            raise WorkError(f'這部作品已經掛滿 {MAX_REFS} 本，先拿掉一本再整理寫法。')
+        job = self.jobs[work_id] = {'state': 'running', 'kind': 'style', 'step': '準備中', 'done': 0, 'total': 0,
+                                    'problems': [], 'cancel': threading.Event()}
+        threading.Thread(target=self._style, args=(work_id, row, story, sorted(set(parts)), liked.strip()[:STYLE_LIKED], job),
+                         daemon=True, name=f'cowrite-style-{self.who}').start()
+        return self.job(work_id)
+
+
+    def _style(self, work_id: str, row: dict, story, parts: list[int], liked: str, job: dict):
+        try:
+            book = {'書名': row['title'], '作者': row.get('author', '')}
+            felt = self.book_note(row['id']).get('他的感想', '')
+            job['total'] = len(parts) + 1
+            studies = []
+            for n, part in enumerate(parts, 1):
+                if job['cancel'].is_set():
+                    raise Cancelled()
+                segments = [s for s in story.segments if s.part == part]
+                heading = segments[0].heading or {}
+                job['step'] = f'看寫法 {n}／{len(parts)}（{heading.get("zh", "")}）'
+                scene = {'章名': heading.get('zh', ''), '你講給他聽的版本': '\n'.join(s.zh for s in segments)}
+                if original := original_of(story, heading.get('ja', '')):
+                    scene['原作的這幾話'] = original
+                data = {'參考書': book, '這一場': scene, '本回合任務': TASKS['study']}
+                if liked:
+                    data['他說這本書好在哪'] = liked
+                reply = self.ask('story', json.dumps(data, ensure_ascii=False), time.monotonic() + BUILD_DEADLINE, voiced=False)
+                found = STUDY_TAG.search(reply)
+                text = (found[1] if found else '').strip()
+                if len(text) < 60:
+                    raise ValueError('沒有寫出這一場的拆解')
+                studies.append({'章名': scene['章名'], '拆解': text[:2400]})
+                job['done'] = n
+            if job['cancel'].is_set():
+                raise Cancelled()
+            job['step'] = f'寫成卡片（{row["title"]}）'
+            data = {'參考書': book, '逐場拆解': studies, '本回合任務': TASKS['style']}
+            if liked:
+                data['他說這本書好在哪'] = liked
+            if felt:
+                data['他聊這本書時說過的感想'] = felt[:900]
+            ident = self.works.style_id(row['id'])
+            if any(r['id'] == ident for r in self.works.refs(work_id)) and (have := self.works.ref_text(work_id, ident).strip()):
+                data['已經有的卡片'] = have[:STYLE_CARDS * STYLE_CARD * 2]
+            reply = self.ask('story', json.dumps(data, ensure_ascii=False), time.monotonic() + BUILD_DEADLINE, voiced=False)
+            cards = [(t.strip(), b.strip()[:STYLE_CARD]) for t, b in CARD_TAG.findall(reply) if t.strip() and b.strip()][:STYLE_CARDS]
+            if len(cards) < 2:
+                raise ValueError('沒有寫出卡片')
+            self.works.put_style(work_id, row['id'], cards)
+            job['done'] += 1
+            job['state'], job['step'] = 'done', '整理好了'
+        except Cancelled:
+            job['state'], job['step'] = 'stopped', '停下來了'
+        except Exception as exc:
+            log.warning('%s could not make style cards of %s for %s', self.who, row['id'], work_id, exc_info=True)
+            job['state'], job['step'] = 'error', str(exc)
 
 
     def add_ref(self, work_id: str, story_id: str) -> dict:

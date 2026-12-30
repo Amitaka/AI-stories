@@ -21,9 +21,12 @@ export interface Paragraph { id: string, zh: string, ja: string, ja_state: JaSta
 export interface Scene { id: string, title: string, title_ja?: string, summary: string, beat?: string, hook?: string, paragraphs: Paragraph[], removed: (Paragraph & { after?: string })[] }
 /** `zh` is the scene's length in Chinese; `ja` the Japanese it has, standing for `zh_ja` of that Chinese. */
 export interface SceneCard { id: string, title: string, paragraphs: number, translated: number, summary: string, zh: number, ja: number, zh_ja: number }
-export interface Job { state: 'idle' | 'running' | 'done' | 'stopped' | 'error', kind?: 'bible' | 'refs', step?: string, done?: number, total?: number, problems?: string[] }
+export interface Job { state: 'idle' | 'running' | 'done' | 'stopped' | 'error', kind?: 'bible' | 'refs' | 'style', step?: string, done?: number, total?: number, problems?: string[] }
 /** A book on a character's shelf this work refers to, with the cards made of what was heard of it. */
-export interface Ref { id: string, title: string, author: string, owner: string, owner_name: string, text: string, cards: number, here: boolean, waiting: boolean, unheard: boolean, default?: boolean, note?: Record<string, string>, kind?: 'compendium', fresh?: number }
+export interface Ref { id: string, title: string, author: string, owner: string, owner_name: string, text: string, cards: number, here: boolean, waiting: boolean, unheard: boolean, default?: boolean, note?: Record<string, string>, kind?: 'compendium' | 'style', fresh?: number,
+  /** A book: the parts he has heard, to pick from. Cards on how a book is written: the book they are `of`,
+   *  and `draft` until he has kept them. */
+  parts?: { part: number, title: string }[], of?: string, draft?: boolean }
 /** A volume runs from its `first` scene up to the next volume's; `scenes` is how many that is. */
 export interface Volume { id: string, title: string, first: string, scenes: number }
 export interface Work { id: string, title: string, target: string[], scenes: SceneCard[], volumes: Volume[], sources: Source[], job?: Job, names?: boolean, open?: number, writer?: string,

@@ -378,6 +378,7 @@ def register(desk, app):
             rows = desk.ref_view(work_id)
             hung = {r['id'] for r in rows}
             return {'refs': rows, 'shelf': desk.shelf(work_id), 'job': desk.job(work_id),
+                    'shelved': works.shelved(work_id),
                     'compendia': [c for c in works.compendia() if c['id'] not in hung]}
         return guard(view)
 
@@ -385,6 +386,8 @@ def register(desk, app):
     def add_ref(work_id: str, body: dict = Body(...)):
         if body.get('compendium'):
             return guard(lambda: works.add_compendium(work_id, str(body['compendium'])))
+        if body.get('kept'):
+            return guard(lambda: works.rehang_style(work_id, str(body['kept'])))
         return guard(lambda: desk.add_ref(work_id, str(body.get('story') or '')))
 
     @app.put('/api/cowrite/works/{work_id}/refs/{ref_id}')
@@ -404,9 +407,15 @@ def register(desk, app):
     @app.delete('/api/cowrite/works/{work_id}/refs/{ref_id}')
     def remove_ref(work_id: str, ref_id: str):
         job = desk.jobs.get(work_id)
-        if job and job['state'] == 'running' and job.get('kind') == 'refs':
+        if job and job['state'] == 'running' and job.get('kind') in ('refs', 'style'):
             raise HTTPException(409, f'{desk.cfg["character_name"]}還在整理參考卡，先停下來再拿掉。')
         guard(lambda: works.remove_ref(work_id, ref_id))
+        return {'ok': True}
+
+    @app.delete('/api/cowrite/works/{work_id}/refs/{ref_id}/kept')
+    def discard_ref(work_id: str, ref_id: str):
+        """The cards kept of a book taken off the work are deleted for good."""
+        guard(lambda: works.discard_ref(work_id, ref_id))
         return {'ok': True}
 
     @app.post('/api/cowrite/works/{work_id}/refs/{ref_id}/sync')
@@ -417,6 +426,11 @@ def register(desk, app):
     @app.post('/api/cowrite/works/{work_id}/refs/{ref_id}/build')
     def build_ref(work_id: str, ref_id: str):
         return guard(lambda: desk.build_refs(work_id, ref_id))
+
+    @app.post('/api/cowrite/works/{work_id}/refs/{ref_id}/style')
+    def build_style(work_id: str, ref_id: str, body: dict = Body(...)):
+        """The parts he picked are taken apart for how they are written, and made into cards."""
+        return guard(lambda: desk.build_style(work_id, ref_id, body.get('parts'), body.get('liked') or ''))
 
     @app.post('/api/cowrite/works/{work_id}/names')
     def names(work_id: str, body: dict | None = Body(None)):
